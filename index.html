@@ -472,6 +472,15 @@
   .ped-botoes{display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;}
   .mc-pedido-cancel{border:1px solid var(--danger); background:rgba(239,68,68,.07); border-radius:10px; padding:12px; font-size:14px; line-height:1.5; display:flex; flex-direction:column; gap:8px; overflow-wrap:anywhere;}
   .mc-pedido-cancel.espera{border-color:var(--warn); background:rgba(245,158,11,.08);}
+  #btnSugestaoTrajeto{color:var(--accent);}
+  .sug-ganho{padding:10px 12px; border-radius:10px; border:1px solid var(--accent-2); background:rgba(34,197,94,.08); font-size:13px; line-height:1.6; margin-bottom:12px;}
+  .sug-ganho.neutro{border-color:var(--border); background:var(--panel-2);}
+  .sug-lista{list-style:none; margin:0 0 10px; padding:0; display:flex; flex-direction:column; gap:6px;}
+  .sug-lista li{display:flex; gap:10px; align-items:flex-start; padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:var(--panel); font-size:12.5px; line-height:1.45;}
+  .sug-lista li.mudou{border-color:var(--accent); background:rgba(59,130,246,.06);}
+  .sug-lista li.travada{background:var(--panel-2);}
+  .sug-num{flex:none; width:24px; height:24px; border-radius:50%; background:var(--accent); color:#fff; font-weight:800; font-size:12px; display:inline-flex; align-items:center; justify-content:center;}
+  .sug-txt{min-width:0; overflow-wrap:anywhere;}
   .mc-lembrete{border:1px solid var(--warn); background:rgba(245,158,11,.1); border-radius:10px; padding:12px; font-size:14px; line-height:1.5; display:flex; flex-direction:column; gap:8px;}
   .mc-lembrete.forte{border-color:var(--danger); background:rgba(239,68,68,.08);}
   .mc-link-cancelar{color:var(--danger); align-self:flex-start; padding:0; font-size:13px;}
@@ -655,6 +664,7 @@
       <div class="modo-toggle painel-abas" role="tablist" aria-label="Seções do painel">
         <button type="button" class="ativo" data-aba="viagens" role="tab" aria-selected="true">📋 Viagens</button>
         <button type="button" id="btnRoteiroGoogle" title="Abre o roteiro do dia no Google Maps, em outra aba">🗺️ Roteiro do Dia ↗</button>
+        <button type="button" id="btnSugestaoTrajeto" hidden title="Só para o gestor: sugere a melhor ordem das corridas do dia">💡 Sugestão de trajeto do dia</button>
       </div>
 
       <section id="secaoViagens">
@@ -795,6 +805,26 @@
   <button type="button" class="card-menu-item" id="cardMenuErRelatorio">📄 Baixar relatório</button>
   <button type="button" class="card-menu-item perigo" id="cardMenuErCancelar">✕ Cancelar viagem</button>
   <button type="button" class="card-menu-item perigo" id="cardMenuErExcluir">🗑 Excluir</button>
+</div>
+
+<div class="modal-backdrop" id="sugestaoBackdropEr">
+  <div class="modal" style="width:min(640px,94vw);">
+    <div class="modal-header">
+      <h3>💡 Sugestão de trajeto do dia</h3>
+      <button type="button" class="modal-close" id="sugestaoFecharEr" aria-label="Fechar">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid" style="margin-bottom:10px;">
+        <div class="form-field"><label for="sugestaoDataEr">Data</label><input type="date" id="sugestaoDataEr"></div>
+        <div class="form-field"><label for="sugestaoMotoristaEr">Motorista</label><select id="sugestaoMotoristaEr"></select></div>
+      </div>
+      <div id="sugestaoConteudoEr"></div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="er-btn" id="sugestaoFechar2Er">Fechar</button>
+      <button type="button" class="btn-primary" id="sugestaoAplicarEr" disabled>Aplicar sugestão</button>
+    </div>
+  </div>
 </div>
 
 <div class="modal-backdrop" id="roteiroBackdropEr">
@@ -1097,6 +1127,7 @@ document.getElementById("perfilSalvar").addEventListener("click", ()=>{
   renderTabelaEr();
   renderKanbanEr();
   if(viagemAtualId && erDrawer.classList.contains("open")) abrirDrawerEr(viagemAtualId); // permissões mudaram
+  atualizarBotaoSugestaoEr();
 });
 atualizarBadgePerfil();
 
@@ -1373,15 +1404,20 @@ function estimarAgendaEr(viagens, dataStr){
 // Também simula o relógio do dia: sai às 08:00, 1h de almoço a partir das 12:00 e, às quartas,
 // paradas no rodízio só entre 10:00 e 17:00 (antes das 10h prefere as paradas fora do rodízio).
 // Cada parada sai com chegadaMin/saidaMin; a lista sai com km, fimMin, almoco e rodizio.
+// Ordem aplicada pelo gestor (Sugestão de trajeto do dia): "motorista|data" → Map("ER-0001:0" → posição)
+const ORDEM_GESTOR = new Map();
+function chaveEtapa(e){ return `${e.viagemId}:${e.ordem}`; }
 function ordenarEtapasRoteiro(viagensDia, dataStr){
   const rodizio = eDiaDeRodizio(dataStr);
+  const manual = viagensDia.length ? ORDEM_GESTOR.get(`${viagensDia[0].motorista}|${dataStr}`) : null;
+  const posManual = e => (manual && manual.has(chaveEtapa(e))) ? manual.get(chaveEtapa(e)) : Infinity;
   const etapas = [];
   viagensDia.forEach(v=>{
     const ps = paradasDaViagem(v);
     ps.forEach((p, k)=>{
       etapas.push({viagemId:v.id, tipo:tipoParada(k, ps.length), ordem:k, local:rotuloParada(p), parada:p,
         coord: p.coord || obterCoordEndereco(enderecoCompleto(p)), zona: rodizio && paradaNaZonaRodizio(p),
-        rank: rankPrioridade(v), limiteMin: k === 0 ? horaParaMin(v.horario) : null});
+        rank: v.status === "em_rota" ? -1 : rankPrioridade(v), limiteMin: k === 0 ? horaParaMin(v.horario) : null}); // em rota: termina primeiro
     });
   });
   const restantes = etapas.slice();
@@ -1391,9 +1427,9 @@ function ordenarEtapasRoteiro(viagensDia, dataStr){
     // cada parada só fica disponível depois da anterior da mesma viagem (retirada → intermediárias → destino)
     let candidatos = restantes.filter(e => e.ordem === 0 || ordenadas.some(o => o.viagemId === e.viagemId && o.ordem === e.ordem - 1));
     // Quarta antes das 10h: começa pelo que fica fora do rodízio, se houver
-    if(rodizio && relogio < RODIZIO_LIBERA_MIN){ const fora = candidatos.filter(e => !e.zona); if(fora.length) candidatos = fora; }
-    // Prioridade primeiro (Urgente > com horário > Alta > Normal > Baixa); empate: a mais perto
-    candidatos.sort((a,b)=> (a.rank - b.rank) || (a.limiteMin != null && b.limiteMin != null ? a.limiteMin - b.limiteMin : 0) || (distanciaKm(ponto,a.coord) - distanciaKm(ponto,b.coord)));
+    if(!manual && rodizio && relogio < RODIZIO_LIBERA_MIN){ const fora = candidatos.filter(e => !e.zona); if(fora.length) candidatos = fora; }
+    // Ordem aplicada pelo gestor manda; depois prioridade (Urgente > com horário > Alta > Normal > Baixa); empate: a mais perto
+    candidatos.sort((a,b)=> (posManual(a) - posManual(b)) || (a.rank - b.rank) || (a.limiteMin != null && b.limiteMin != null ? a.limiteMin - b.limiteMin : 0) || (distanciaKm(ponto,a.coord) - distanciaKm(ponto,b.coord)));
     const proxima = candidatos[0];
     // Almoço: passou do meio-dia e ainda não almoçou → 1 hora antes de seguir
     if(!almoco && relogio >= ALMOCO_A_PARTIR_MIN){ relogio += ALMOCO_DURACAO_MIN; almoco = true; }
@@ -2997,7 +3033,9 @@ function renderMinhasCorridas(){
     : "";
   const avisosCancel = canceladas.map(v=>
     `<div class="mc-aviso-cancel" role="status">✕ <b>${esc(v.id)} foi cancelada</b> por ${esc(v.cancelamento.por)} às ${fmtHora(v.cancelamento.em)}.<div>Motivo: ${esc(v.cancelamento.motivo)}</div></div>`).join("");
-  cont.innerHTML = avisoNova + avisosCancel +
+  const avOrdem = AVISOS_ORDEM_MOTORISTA.get(motoristaLogado);
+  const avisoOrdem = avOrdem ? `<div class="mc-aviso-nova" role="status"><div>🔀 <b>${esc(avOrdem.por)} (gestor) alterou a ordem das suas corridas de ${avOrdem.data.split("-").reverse().join("/")}.</b><div>Siga a nova sequência abaixo.</div></div><button type="button" class="er-btn mc-btn" data-acao="ok-ordem">OK</button></div>` : "";
+  cont.innerHTML = avisoOrdem + avisoNova + avisosCancel +
     (atual ? `<div class="mc-grupo">${htmlCorridaMc(atual, "andamento", true)}</div>`
            : `<div class="card mc-vazio">Nenhuma corrida em andamento.${novas.length ? " Veja abaixo as novas para aceitar." : ""}</div>`) +
     grupo("Novas para aceitar", novas, "nova") +
@@ -3373,6 +3411,7 @@ mcSheetEl.addEventListener("input", (e)=>{ if(e.target.id === "mcRecebidoPor") e
       case "aceitar-ajudante": aceitarCorrida(id, true); break;
       case "nao-consigo": abrirNaoConsigoMc(id); return;
       case "pedir-cancel": abrirPedirCancelamentoMc(id); return;
+      case "ok-ordem": AVISOS_ORDEM_MOTORISTA.delete(motoristaLogado); renderMinhasCorridas(); return;
       case "aceitar-cancel": { const v = corridaDoMotorista(id); if(v && v.pedidoCancelamento && v.pedidoCancelamento.por === "solicitante"){ finalizarCancelamentoEr(v, motoristaLogado); atualizarTelasEr(); } return; }
       case "manter-corrida": { const v = corridaDoMotorista(id); if(v && v.pedidoCancelamento && v.pedidoCancelamento.por === "solicitante"){ recusarCancelamentoEr(v, motoristaLogado); atualizarTelasEr(); } return; }
       case "ver-novas": verNovasMc(); return;
@@ -3502,7 +3541,177 @@ document.getElementById("roteiroFecharEr").addEventListener("click", fecharRotei
 document.getElementById("roteiroFechar2Er").addEventListener("click", fecharRoteiroModalEr);
 roteiroBackdropEr.addEventListener("click", (e)=>{ if(e.target === roteiroBackdropEr) fecharRoteiroModalEr(); });
 
+// ---------- SUGESTÃO DE TRAJETO DO DIA (só gestor) ----------
+// Consulta tempos e distâncias reais pelas ruas (OSRM, sem trânsito ao vivo) entre a base e as paradas que faltam,
+// procura a ordem de menor tempo total (retirada antes da entrega, urgentes primeiro, almoço e rodízio de quarta)
+// e compara com a ordem atual. Corridas em rota ficam travadas no começo, na ordem em que estão.
+const sugestaoBackdropEr = document.getElementById("sugestaoBackdropEr");
+let sugestaoAtualEr = null; // {motorista, data, chaves:[...]} pronta para aplicar
+async function matrizOsrm(coords){
+  const pts = coords.map(c => `${c[1]},${c[0]}`).join(";");
+  try{
+    const ctrl = new AbortController(); const t = setTimeout(()=> ctrl.abort(), 8000);
+    const resp = await fetch(`https://router.project-osrm.org/table/v1/driving/${pts}?annotations=duration,distance`, {signal: ctrl.signal});
+    clearTimeout(t);
+    const j = await resp.json();
+    if(j.code === "Ok" && j.durations && j.distances) return {min: j.durations.map(l => l.map(x => x / 60)), km: j.distances.map(l => l.map(x => x / 1000)), ruas: true};
+  }catch(err){}
+  // Sem resposta: estimativa em linha reta
+  return {min: coords.map(a => coords.map(b => distanciaKm(a, b) / ROTEIRO_VEL_KMH * 60)), km: coords.map(a => coords.map(b => distanciaKm(a, b))), ruas: false};
+}
+// Simula o dia numa sequência de índices (0 = base): viagem + tempo no local + almoço + rodízio de quarta
+function simularSequencia(seq, etapas, M, rodizio){
+  let relogio = EXPEDIENTE_INICIO_MIN, km = 0, almoco = false, atual = 0;
+  seq.forEach(i=>{
+    const e = etapas[i - 1];
+    if(!almoco && relogio >= ALMOCO_A_PARTIR_MIN){ relogio += ALMOCO_DURACAO_MIN; almoco = true; }
+    relogio += M.min[atual][i]; km += M.km[atual][i];
+    if(rodizio && e.zona && relogio < RODIZIO_LIBERA_MIN) relogio = RODIZIO_LIBERA_MIN;
+    e._chegada = relogio;
+    relogio += tempoServicoParada(e.parada);
+    atual = i;
+  });
+  return {fim: relogio, km};
+}
+function sequenciaValida(seq, etapas, travadas){
+  for(let k = 0; k < travadas; k++) if(seq[k] !== k + 1) return false;      // travadas no começo, na ordem
+  const vistos = new Set();
+  let passouUrgente = false;
+  for(const i of seq){
+    const e = etapas[i - 1];
+    if(e.ordem > 0 && !vistos.has(`${e.viagemId}:${e.ordem - 1}`) && !e.anteriorFeita) return false; // retirada antes da entrega
+    if(e.rank === 0){ if(passouUrgente) return false; } else if(!e.travada) passouUrgente = true; // urgentes logo depois das travadas
+    vistos.add(chaveEtapa(e));
+  }
+  return true;
+}
+async function calcularSugestaoEr(motorista, dataStr){
+  const rodizio = eDiaDeRodizio(dataStr);
+  const atual = ordenarEtapasRoteiro(viagensDoRoteiro(motorista, dataStr), dataStr);
+  // Só o que falta fazer; corridas em rota ficam travadas no começo
+  const faltam = atual.filter(e => !e.parada.finalizadaEm);
+  const emRota = new Set(VIAGENS.filter(v => v.status === "em_rota").map(v => v.id));
+  const travadas = faltam.filter(e => emRota.has(e.viagemId));
+  const livres = faltam.filter(e => !emRota.has(e.viagemId));
+  const etapas = [...travadas.map(e => ({...e, travada:true})), ...livres.map(e => ({...e}))];
+  etapas.forEach(e=>{ const ant = paradasDaViagem(VIAGENS.find(v => v.id === e.viagemId))[e.ordem - 1]; e.anteriorFeita = !!(ant && ant.finalizadaEm); });
+  if(!etapas.length) return null;
+  const M = await matrizOsrm([BASE_MOTORISTA_COORD, ...etapas.map(e => e.coord)]);
+  const idxDe = new Map(etapas.map((e, i) => [chaveEtapa(e), i + 1]));
+  // Ordem atual com as corridas em rota primeiro (como o motorista faz), para comparar de forma justa
+  const seqAtual = [...travadas, ...livres].map(e => idxDe.get(chaveEtapa(e)));
+  const custo = seq => simularSequencia(seq, etapas, M, rodizio).fim;
+  // Ponto de partida: vizinho mais próximo válido; depois melhora movendo uma parada por vez
+  let seq = [];
+  const resta = new Set(etapas.map((_, i) => i + 1));
+  while(resta.size){
+    let melhor = null;
+    for(const i of resta){
+      // urgentes que faltam vêm antes das demais
+      if(etapas[i - 1].rank !== 0 && !etapas[i - 1].travada && [...resta].some(x => x !== i && etapas[x - 1].rank === 0 && !etapas[x - 1].travada)) continue;
+      const tent = [...seq, i];
+      if(!sequenciaValida(tent.concat([...resta].filter(x => x !== i)).slice(0, tent.length), etapas, Math.min(travadas.length, tent.length))) continue;
+      const d = M.min[seq.length ? seq[seq.length - 1] : 0][i];
+      if(!melhor || d < melhor.d) melhor = {i, d};
+    }
+    if(!melhor) melhor = {i: [...resta][0]};
+    seq.push(melhor.i); resta.delete(melhor.i);
+  }
+  if(!sequenciaValida(seq, etapas, travadas.length)) seq = seqAtual.slice();
+  let melhorCusto = custo(seq), melhorou = true, voltas = 0;
+  while(melhorou && voltas++ < 60){
+    melhorou = false;
+    for(let a = travadas.length; a < seq.length; a++){
+      for(let b = travadas.length; b < seq.length; b++){
+        if(a === b) continue;
+        const tent = seq.slice(); const [x] = tent.splice(a, 1); tent.splice(b, 0, x);
+        if(!sequenciaValida(tent, etapas, travadas.length)) continue;
+        const c = custo(tent);
+        if(c < melhorCusto - 0.5){ seq = tent; melhorCusto = c; melhorou = true; }
+      }
+    }
+  }
+  if(custo(seqAtual) <= melhorCusto) seq = seqAtual.slice(); // a atual já é a melhor encontrada
+  const simA = simularSequencia(seqAtual, etapas, M, rodizio);
+  const chegadasAtuais = new Map(seqAtual.map(i => [i, etapas[i - 1]._chegada]));
+  const simS = simularSequencia(seq, etapas, M, rodizio);
+  return {motorista, data: dataStr, etapas, seq, seqAtual, simA, simS, ruas: M.ruas, travadas: travadas.length,
+    chaves: seq.map(i => chaveEtapa(etapas[i - 1])), chegadasAtuais};
+}
+function duracaoCurta(min){ min = Math.round(min); const h = Math.floor(min / 60); return h ? `${h}h${String(min % 60).padStart(2, "0")}` : `${min} min`; }
+async function renderSugestaoEr(){
+  const cont = document.getElementById("sugestaoConteudoEr");
+  const aplicar = document.getElementById("sugestaoAplicarEr");
+  const dataStr = document.getElementById("sugestaoDataEr").value;
+  const motorista = document.getElementById("sugestaoMotoristaEr").value;
+  aplicar.disabled = true; sugestaoAtualEr = null;
+  if(!dataStr || !motorista){ cont.innerHTML = `<p class="mc-vazio-grupo" style="margin:0;">Nenhum motorista com viagens nessa data.</p>`; return; }
+  cont.innerHTML = `<p class="form-hint">Consultando as rotas pelas ruas...</p>`;
+  const pedido = `${motorista}|${dataStr}|${Date.now()}`; renderSugestaoEr.ultimo = pedido;
+  const r = await calcularSugestaoEr(motorista, dataStr);
+  if(renderSugestaoEr.ultimo !== pedido) return;
+  if(!r){ cont.innerHTML = `<p class="mc-vazio-grupo" style="margin:0;">Não há paradas pendentes para ${esc(motorista)} nessa data.</p>`; return; }
+  const ganhoMin = r.simA.fim - r.simS.fim, ganhoKm = r.simA.km - r.simS.km;
+  const mudou = r.seq.some((x, k) => x !== r.seqAtual[k]);
+  const resumo = mudou && ganhoMin >= 1
+    ? `<div class="sug-ganho">✅ <b>Economia estimada: ~${duracaoCurta(ganhoMin)}${ganhoKm > 0.5 ? ` e ${fmtNumBR(ganhoKm, 1)} km` : ""}</b><br>Término: de ${minParaHora(r.simA.fim)} para <b>${minParaHora(r.simS.fim)}</b> · ${fmtNumBR(r.simS.km, 1)} km no total</div>`
+    : `<div class="sug-ganho neutro">👍 <b>A ordem atual já é a melhor encontrada.</b><br>Término previsto ${minParaHora(r.simA.fim)} · ${fmtNumBR(r.simA.km, 1)} km</div>`;
+  const posAtual = new Map(r.seqAtual.map((i, k) => [i, k + 1]));
+  const linhas = r.seq.map((i, k)=>{
+    const e = r.etapas[i - 1], v = VIAGENS.find(x => x.id === e.viagemId);
+    const antes = posAtual.get(i), subiu = mudou && antes !== k + 1;
+    return `<li class="${subiu ? "mudou" : ""}${e.travada ? " travada" : ""}">
+      <span class="sug-num">${k + 1}</span>
+      <span class="sug-txt"><b>${ETAPA_UI[e.tipo].icone} ${ETAPA_UI[e.tipo].nome}</b> — ${esc(e.local)}<br>
+        <span class="form-hint" style="font-style:normal;">${esc(e.viagemId)} · ${esc(v ? v.solicitante : "")} · chegada ~${minParaHora(e._chegada)}${e.travada ? " · 🔒 em andamento (não muda)" : ""}${subiu ? ` · antes era ${antes}º` : ""}</span></span>
+    </li>`;
+  }).join("");
+  cont.innerHTML = resumo + `<ol class="sug-lista">${linhas}</ol>` +
+    `<p class="form-hint">Tempos e distâncias ${r.ruas ? "consultados agora pelas ruas (OSRM, sem trânsito ao vivo)" : "em linha reta (a consulta pelas ruas não respondeu)"}, com o tempo médio em cada endereço, 1h de almoço${eDiaDeRodizio(dataStr) ? " e o rodízio de quarta" : ""}. Corridas urgentes continuam primeiro. Estimativa: pode ser menor ou maior.</p>`;
+  if(mudou && ganhoMin >= 1){ sugestaoAtualEr = r; aplicar.disabled = false; }
+}
+function abrirSugestaoEr(){
+  if(!usuarioAtualGestor()) return;
+  const data = document.getElementById("sugestaoDataEr");
+  data.value = data.value || paraDataLocalISO(new Date());
+  preencherMotoristasSugestaoEr();
+  sugestaoBackdropEr.classList.add("open");
+  renderSugestaoEr();
+}
+function preencherMotoristasSugestaoEr(){
+  const dataStr = document.getElementById("sugestaoDataEr").value;
+  const sel = document.getElementById("sugestaoMotoristaEr");
+  const atual = sel.value;
+  const nomes = roteirosDoDia(dataStr).map(x => x.motorista);
+  sel.innerHTML = nomes.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+  if(nomes.includes(atual)) sel.value = atual;
+}
+function atualizarBotaoSugestaoEr(){ document.getElementById("btnSugestaoTrajeto").hidden = !usuarioAtualGestor(); }
+document.getElementById("btnSugestaoTrajeto").addEventListener("click", abrirSugestaoEr);
+document.getElementById("sugestaoDataEr").addEventListener("change", ()=>{ preencherMotoristasSugestaoEr(); renderSugestaoEr(); });
+document.getElementById("sugestaoMotoristaEr").addEventListener("change", renderSugestaoEr);
+document.getElementById("sugestaoFecharEr").addEventListener("click", ()=> sugestaoBackdropEr.classList.remove("open"));
+document.getElementById("sugestaoFechar2Er").addEventListener("click", ()=> sugestaoBackdropEr.classList.remove("open"));
+sugestaoBackdropEr.addEventListener("click", (e)=>{ if(e.target === sugestaoBackdropEr) sugestaoBackdropEr.classList.remove("open"); });
+document.getElementById("sugestaoAplicarEr").addEventListener("click", ()=>{
+  const r = sugestaoAtualEr;
+  if(!r || !usuarioAtualGestor()) return;
+  ORDEM_GESTOR.set(`${r.motorista}|${r.data}`, new Map(r.chaves.map((c, k) => [c, k])));
+  const por = usuarioAtualNome() || "Gestor";
+  [...new Set(r.chaves.map(c => c.split(":")[0]))].forEach(id=>{
+    const v = VIAGENS.find(x => x.id === id);
+    if(v) v.historico.push({status:v.status, data:new Date(), usuario: por, evento:"Ordem do roteiro do dia alterada pelo gestor (sugestão de trajeto)"});
+  });
+  // Aviso para o motorista na tela dele
+  AVISOS_ORDEM_MOTORISTA.set(r.motorista, {data: r.data, por, em: new Date()});
+  sugestaoBackdropEr.classList.remove("open");
+  atualizarTelasEr();
+  alert(`Sugestão aplicada. A nova ordem já aparece para ${r.motorista}.`);
+});
+const AVISOS_ORDEM_MOTORISTA = new Map(); // motorista → {data, por, em}: "o gestor mudou a ordem"
+
 // ---------- INIT ----------
+atualizarBotaoSugestaoEr();
 document.getElementById("rodapeExemplos").innerHTML = MODO_LIMPO
   ? `Sem dados de exemplo · <a href="./?exemplos=1">Ver com exemplos</a>`
   : `Dados de exemplo (ilustrativo) · <a href="./">Começar vazio</a>`;
