@@ -2,7 +2,7 @@
 
 Protótipo navegável de um módulo de logística: quem precisa levar ou buscar material (obras, manutenção, administrativo) cadastra uma **viagem** com as paradas, e o motorista executa a corrida pelo celular, com roteiro do dia e mapa.
 
-**Demonstração:** https://erickea888.github.io/entregas-e-retiradas/ (abre vazio, para testar do zero) · **com viagens de exemplo:** https://erickea888.github.io/entregas-e-retiradas/?exemplos=1
+**Demonstração:** https://erickea888.github.io/entregas-e-retiradas/
 
 > Todos os dados exibidos são **fictícios**, criados só para demonstrar o fluxo. Não há backend: o estado vive na página e some ao recarregar.
 
