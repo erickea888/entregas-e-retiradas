@@ -61,7 +61,8 @@
   .nav-item:hover{background:var(--panel-2); color:var(--text);}
   .nav-item.active{background:rgba(59,130,246,.1); color:var(--accent);}
   .nav-icon{font-size:15px; width:18px; text-align:center; flex:none;}
-  .sidebar-footer{margin-top:auto; padding:0 6px; font-size:10.5px; color:var(--muted);}
+  .sidebar-footer{margin-top:auto; padding:0 6px; font-size:10.5px; color:var(--muted); line-height:1.6;}
+  .sidebar-footer a{color:var(--accent); font-weight:600;}
 
   .app-main{flex:1; min-width:0; display:flex; flex-direction:column;}
   .topbar{display:flex; align-items:center; gap:12px; padding:14px 24px; border-bottom:1px solid var(--border); background:var(--panel);}
@@ -568,7 +569,7 @@
       <a class="nav-item active" href="#painel" data-vista="painel"><span class="nav-icon">🚚</span>Entregas e Retiradas</a>
       <a class="nav-item" href="#corridas" data-vista="motorista"><span class="nav-icon">🧭</span>Minhas corridas</a>
     </div>
-    <div class="sidebar-footer">Dados de exemplo (ilustrativo)</div>
+    <div class="sidebar-footer" id="rodapeExemplos"></div>
   </aside>
 
   <div class="app-main">
@@ -1227,7 +1228,10 @@ const DEFINICOES_SEED = [
   {diasCriacao:2, solicitanteIdx:2, setor:"Manutenção", projeto:"CTR-1100", motoristaIdx:0, origemIdx:0, destinoIdx:3, atividadeIdx:4, status:"concluida"},
 ];
 
+// Modo "começar vazio" (?limpo=1 no endereço): abre sem as viagens de exemplo, para testar do zero.
+const MODO_LIMPO = new URLSearchParams(location.search).has("limpo");
 (function gerarSeed(){
+  if(MODO_LIMPO) return;
   const hoje = new Date();
   DEFINICOES_SEED.forEach(def=>{
     const data = new Date(hoje.getTime() - def.diasCriacao*86400000);
@@ -1431,7 +1435,7 @@ function renderTabelaEr(){
   renderResumoEr();
   const lista = VIAGENS.filter(passaFiltroEr);
   if(lista.length === 0){
-    tabelaBodyEr.innerHTML = `<tr class="table-empty"><td colspan="7">Nenhuma viagem encontrada para os filtros selecionados.</td></tr>`;
+    tabelaBodyEr.innerHTML = `<tr class="table-empty"><td colspan="7">${VIAGENS.length ? "Nenhuma viagem encontrada para os filtros selecionados." : "Nenhuma viagem ainda. Clique em \"+ Nova viagem\" para criar a primeira."}</td></tr>`;
     return;
   }
   let html = "";
@@ -3107,6 +3111,9 @@ document.getElementById("roteiroFechar2Er").addEventListener("click", fecharRote
 roteiroBackdropEr.addEventListener("click", (e)=>{ if(e.target === roteiroBackdropEr) fecharRoteiroModalEr(); });
 
 // ---------- INIT ----------
+document.getElementById("rodapeExemplos").innerHTML = MODO_LIMPO
+  ? `Sem dados de exemplo · <a href="./">Ver com exemplos</a>`
+  : `Dados de exemplo (ilustrativo) · <a href="./?limpo=1">Começar vazio</a>`;
 atualizarOpcoesFiltroMotoristaEr();
 atualizarDatalistsEr();
 renderTabelaEr();
