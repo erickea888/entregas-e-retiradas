@@ -466,6 +466,13 @@
   .kanban-card.urgente, .mc-card.urgente{border:2px solid var(--danger); box-shadow:0 0 0 3px rgba(239,68,68,.12);}
   tr.er-row.urgente td{background:rgba(239,68,68,.05);}
   tr.er-row.urgente td:first-child{box-shadow:inset 4px 0 0 var(--danger);}
+  .cancel-contato{margin:0 0 12px;}
+  .btn-ligar{display:inline-flex; align-items:center; gap:6px; min-height:40px; padding:0 14px; border-radius:9px; background:var(--accent-2); color:#fff; font-weight:700; font-size:13px; text-decoration:none;}
+  .er-pedido-cancel{border:1px solid var(--warn); background:rgba(245,158,11,.08); border-radius:10px; padding:10px 12px; font-size:12.5px; line-height:1.5; margin-bottom:12px; overflow-wrap:anywhere;}
+  .ped-botoes{display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;}
+  .mc-pedido-cancel{border:1px solid var(--danger); background:rgba(239,68,68,.07); border-radius:10px; padding:12px; font-size:14px; line-height:1.5; display:flex; flex-direction:column; gap:8px; overflow-wrap:anywhere;}
+  .mc-pedido-cancel.espera{border-color:var(--warn); background:rgba(245,158,11,.08);}
+  .mc-link-cancelar{color:var(--danger); align-self:flex-start; padding:0; font-size:13px;}
   .label-com-info{display:flex; align-items:center; gap:6px;}
   .info-btn{width:18px; height:18px; border-radius:50%; border:1px solid var(--border); background:var(--panel-2); color:var(--accent); font-size:11px; font-weight:800; font-family:Georgia, serif; font-style:italic; line-height:1; cursor:pointer; padding:0; display:inline-flex; align-items:center; justify-content:center;}
   .info-btn:hover, .info-btn[aria-expanded="true"]{border-color:var(--accent); background:rgba(59,130,246,.1);}
@@ -768,6 +775,7 @@
 
     <div class="er-cancelada" id="erCanceladaInfo" hidden></div>
     <div class="er-aviso-motorista" id="erAvisoMotorista" hidden></div>
+    <div class="er-pedido-cancel" id="erPedidoCancel" hidden></div>
     <div class="er-status-row">
       <select id="erStatusSelect"></select>
       <button type="button" class="er-btn" id="erStatusSalvar">Salvar status</button>
@@ -814,7 +822,8 @@
       <button type="button" class="modal-close" id="cancelarCloseEr" aria-label="Fechar">✕</button>
     </div>
     <div class="modal-body">
-      <p class="form-hint" style="margin:0 0 10px; font-size:12px;">A viagem fica no histórico como <b>Cancelada</b> e sai da tela do motorista, que vê o aviso com o motivo.</p>
+      <p class="form-hint" id="cancelarExplicaEr" style="margin:0 0 10px; font-size:12px;">A viagem fica no histórico como <b>Cancelada</b> e sai da tela do motorista, que vê o aviso com o motivo.</p>
+      <div id="cancelarContatoEr" class="cancel-contato" hidden></div>
       <div class="form-field full">
         <label for="cancelarMotivoEr">Motivo do cancelamento *</label>
         <textarea id="cancelarMotivoEr" maxlength="300" placeholder="Ex.: material ainda não chegou no fornecedor"></textarea>
@@ -949,6 +958,10 @@
             </div>
           </div>
           <div class="form-field">
+            <label for="fTelefoneEr">Telefone para contato</label>
+            <input type="tel" id="fTelefoneEr" inputmode="tel" maxlength="16" placeholder="Opcional — ex.: (11) 98888-7777">
+          </div>
+          <div class="form-field">
             <label for="fProjetoEr">Nº do projeto</label>
             <input type="text" id="fProjetoEr" placeholder="Opcional — ex.: PRJ-2200, CTR-1100..." maxlength="40">
           </div>
@@ -1023,7 +1036,33 @@ function souSolicitanteEr(v){ const eu = normalizarNome(usuarioAtualNome()); ret
 // Editar: quem pediu, enquanto pendente; o gestor sempre (menos viagem cancelada).
 function podeEditarEr(v){ return !!v && v.status !== "cancelada" && (usuarioAtualGestor() || (v.status === "pendente" && souSolicitanteEr(v))); }
 // Cancelar (com motivo): quem pediu ou o gestor, enquanto a viagem não saiu.
-function podeCancelarEr(v){ return !!v && v.status === "pendente" && (usuarioAtualGestor() || souSolicitanteEr(v)); }
+// Cancelar direto: o gestor sempre (poder total); quem pediu, só enquanto nenhum motorista aceitou.
+function podeCancelarEr(v){
+  if(!v || v.status === "cancelada" || v.status === "concluida") return false;
+  if(usuarioAtualGestor()) return true;
+  return v.status === "pendente" && !v.aceitaEm && souSolicitanteEr(v);
+}
+// Depois do aceite (aceita ou em rota), quem pediu só PEDE o cancelamento: o motorista precisa aceitar.
+function podePedirCancelamentoEr(v){
+  return !!v && !usuarioAtualGestor() && souSolicitanteEr(v) && !v.pedidoCancelamento &&
+    (v.status === "em_rota" || (v.status === "pendente" && !!v.aceitaEm));
+}
+// O motorista pediu para cancelar: quem pediu a viagem (ou o gestor) aceita ou mantém.
+function podeResponderPedidoMotoristaEr(v){
+  return !!v && v.pedidoCancelamento && v.pedidoCancelamento.por === "motorista" && (usuarioAtualGestor() || souSolicitanteEr(v));
+}
+function finalizarCancelamentoEr(v, aceitoPor){
+  const ped = v.pedidoCancelamento;
+  v.status = "cancelada";
+  v.cancelamento = {motivo: ped.motivo, por: `${ped.nome} (pedido) · aceito por ${aceitoPor}`, em: new Date()};
+  delete v.pedidoCancelamento;
+  v.historico.push({status:"cancelada", data:new Date(), usuario: aceitoPor, evento:`Cancelamento aceito — pedido por ${ped.nome}: ${ped.motivo}`});
+}
+function recusarCancelamentoEr(v, quem){
+  const ped = v.pedidoCancelamento;
+  delete v.pedidoCancelamento;
+  v.historico.push({status:v.status, data:new Date(), usuario: quem, evento:`Pedido de cancelamento de ${ped.nome} recusado — a corrida continua`});
+}
 // Excluir apaga de vez: só o gestor. Quem pede usa "Cancelar", que mantém o histórico.
 function podeExcluirEr(){ return usuarioAtualGestor(); }
 function motivoSemPermissaoEr(v){
@@ -1078,6 +1117,22 @@ const LOCAIS_SEED = [
   {nome:"Depósito Guarulhos", cep:"07090-000", endereco:"Av. Tiradentes", numero:"1000", bairro:"Centro", cidade:"Guarulhos", estado:"SP"},
 ];
 const SETORES_ER = ["Obras","Manutenção","Administrativo"];
+// Telefones FICTÍCIOS dos motoristas (o cadastro de usuários pelo gestor vai substituir isso)
+const TELEFONES_MOTORISTAS = {"Jailson Souza":"(11) 90000-0001", "Manoel Pereira":"(11) 90000-0002", "Aline Costa":"(11) 90000-0003"};
+function mascaraTelefone(v){
+  const d = String(v || "").replace(/\D/g, "").slice(0, 11);
+  if(d.length <= 2) return d ? `(${d}` : "";
+  if(d.length <= 6) return `(${d.slice(0,2)}) ${d.slice(2)}`;
+  if(d.length <= 10) return `(${d.slice(0,2)}) ${d.slice(2,6)}-${d.slice(6)}`;
+  return `(${d.slice(0,2)}) ${d.slice(2,7)}-${d.slice(7)}`;
+}
+// Botão de ligar (tel:) só com dígitos; sem telefone, orienta a falar com o gestor
+function htmlLigar(nome, tel){
+  const dig = String(tel || "").replace(/\D/g, "");
+  return dig.length >= 10
+    ? `<a class="btn-ligar" href="tel:+55${dig}">📞 Ligar para ${esc(nome)} · ${esc(tel)}</a>`
+    : `<span class="form-hint">${esc(nome)} não deixou telefone. Fale com o gestor.</span>`;
+}
 // Prioridade da viagem (quem pede escolhe; muda a ordem do roteiro): Urgente > com horário > Alta > Normal > Baixa
 const PRIORIDADES = {
   urgente:{nome:"Urgente", icone:"🔴", cls:"pr-urgente"},
@@ -1520,6 +1575,8 @@ function renderResumoEr(){
     const rec = recusaAtiva(v);
     if(semMotoristaCadastrado(v)) atencao.push({v, txt:"responsável não cadastrado: nenhum motorista vai receber. Edite e escolha um motorista."});
     else if(rec) atencao.push({v, txt:`${esc(rec.motorista)} não consegue (${esc(rec.motivo)}). Edite para trocar o motorista ou a data.`});
+    else if(v.pedidoCancelamento && v.pedidoCancelamento.por === "motorista") atencao.push({v, txt:`${esc(v.pedidoCancelamento.nome)} (motorista) pediu para cancelar: ${esc(v.pedidoCancelamento.motivo)}. Abra para aceitar ou manter.`});
+    else if(v.pedidoCancelamento) atencao.push({v, txt:`cancelamento pedido por ${esc(v.pedidoCancelamento.nome)}, aguardando o motorista aceitar.`});
     else if(v.precisaAjudante && v.status === "pendente") atencao.push({v, txt:`${esc(v.motorista)} aceitou, mas precisa de ajudante. Combine quem vai junto.`});
   });
   alerta.hidden = !atencao.length;
@@ -1805,7 +1862,18 @@ function abrirDrawerEr(id){
   avisoStatus.textContent = travado ? motivoSemPermissaoEr(v) : "";
   // Ações conforme a permissão de quem está usando
   document.getElementById("btnEditarViagem").hidden = !podeEditarEr(v);
-  document.getElementById("btnCancelarViagem").hidden = !podeCancelarEr(v);
+  const btnCanc = document.getElementById("btnCancelarViagem");
+  btnCanc.hidden = !podeCancelarEr(v) && !podePedirCancelamentoEr(v);
+  btnCanc.textContent = podeCancelarEr(v) ? "✕ Cancelar viagem" : "✕ Pedir cancelamento ao motorista";
+  // Pedido de cancelamento em aberto (de qualquer lado)
+  const pedBox = document.getElementById("erPedidoCancel");
+  const ped = v.pedidoCancelamento;
+  pedBox.hidden = !ped;
+  pedBox.innerHTML = !ped ? "" : (ped.por === "solicitante"
+    ? `<b>⏳ Cancelamento pedido por ${esc(ped.nome)}</b> em ${fmtDataHora(ped.em)} — aguardando ${esc(v.motorista)} aceitar.<div>Motivo: ${esc(ped.motivo)}</div><div style="margin-top:6px;">${htmlLigar(v.motorista, TELEFONES_MOTORISTAS[v.motorista])}</div>` +
+      (usuarioAtualGestor() ? `<div class="ped-botoes"><button type="button" class="er-btn" data-ped="cancelar-ja">Gestor: cancelar agora</button><button type="button" class="er-btn" data-ped="recusar">Manter corrida</button></div>` : "")
+    : `<b>⏳ ${esc(ped.nome)} (motorista) pediu para cancelar</b> em ${fmtDataHora(ped.em)}.<div>Motivo: ${esc(ped.motivo)}</div>` +
+      (podeResponderPedidoMotoristaEr(v) ? `<div class="ped-botoes"><button type="button" class="btn-primary btn-perigo" data-ped="aceitar">Aceitar cancelamento</button><button type="button" class="er-btn" data-ped="recusar">Manter corrida</button></div>` : ""));
   document.getElementById("btnRelatorioViagem").hidden = v.status !== "concluida";
   const canc = document.getElementById("erCanceladaInfo");
   canc.hidden = v.status !== "cancelada";
@@ -1838,7 +1906,7 @@ function fecharCardMenuEr(){ cardMenuEr.classList.remove("open"); cardMenuErAlvo
 function abrirCardMenuEr(id, btnEl){
   cardMenuErAlvoId = id;
   const v = VIAGENS.find(x=>x.id===id);
-  document.getElementById("cardMenuErCancelar").hidden = !podeCancelarEr(v);
+  document.getElementById("cardMenuErCancelar").hidden = !podeCancelarEr(v) && !podePedirCancelamentoEr(v);
   document.getElementById("cardMenuErExcluir").hidden = !podeExcluirEr();
   document.getElementById("cardMenuErRelatorio").hidden = !v || v.status !== "concluida";
   cardMenuEr.classList.add("open");
@@ -1887,7 +1955,7 @@ document.getElementById("duplicarSimEr").addEventListener("click", ()=>{
   const copia = {
     id: novoId(), data: new Date(), solicitante: original.solicitante, setor: original.setor,
     projetoNumero: original.projetoNumero, motorista: original.motorista,
-    horario: original.horario || "", prioridade: original.prioridade || "normal", pesoKg: original.pesoKg || "", volumeM3: original.volumeM3 || "", duasPessoas: !!original.duasPessoas,
+    horario: original.horario || "", prioridade: original.prioridade || "normal", telefoneSolicitante: original.telefoneSolicitante || "", pesoKg: original.pesoKg || "", volumeM3: original.volumeM3 || "", duasPessoas: !!original.duasPessoas,
     origem: original.origem, destino: original.destino, atividade: original.atividade || "",
     // a cópia começa do zero para o motorista: sem aceite e sem chegadas marcadas
     paradas: JSON.parse(JSON.stringify(paradasDaViagem(original))).map(p=>{ delete p.chegadaEm; delete p.comprovante; return p; }),
@@ -2078,11 +2146,21 @@ document.getElementById("cardMenuErRelatorio").addEventListener("click", (e)=>{
 // ---------- CANCELAR VIAGEM (com motivo; fica no histórico e some da tela do motorista) ----------
 const cancelarBackdropEr = document.getElementById("cancelarBackdropEr");
 let idPendenteCancelarEr = null;
+let cancelarModoPedidoEr = false;
 function abrirCancelarEr(id){
   const v = VIAGENS.find(x=>x.id===id);
-  if(!podeCancelarEr(v)) return;
+  const direto = podeCancelarEr(v), pedido = !direto && podePedirCancelamentoEr(v);
+  if(!direto && !pedido) return;
   idPendenteCancelarEr = id;
-  document.getElementById("cancelarTituloEr").textContent = `Cancelar a viagem ${v.id}?`;
+  cancelarModoPedidoEr = pedido;
+  document.getElementById("cancelarTituloEr").textContent = pedido ? `Pedir cancelamento da ${v.id}?` : `Cancelar a viagem ${v.id}?`;
+  document.getElementById("cancelarConfirmarEr").textContent = pedido ? "Pedir cancelamento" : "Cancelar viagem";
+  document.getElementById("cancelarExplicaEr").innerHTML = pedido
+    ? `O motorista <b>já aceitou</b> esta corrida. Ligue para ele e combine: o cancelamento só acontece quando <b>ele aceitar</b>. Se ele não aceitar, a corrida continua.`
+    : `A viagem fica no histórico como <b>Cancelada</b> e sai da tela do motorista, que vê o aviso com o motivo.`;
+  const contato = document.getElementById("cancelarContatoEr");
+  contato.hidden = !pedido;
+  contato.innerHTML = pedido ? htmlLigar(v.motorista, TELEFONES_MOTORISTAS[v.motorista]) : "";
   const motivo = document.getElementById("cancelarMotivoEr");
   motivo.value = ""; motivo.classList.remove("invalido");
   document.getElementById("cancelarErroEr").classList.remove("show");
@@ -2108,12 +2186,32 @@ document.getElementById("cancelarConfirmarEr").addEventListener("click", ()=>{
   const motivoEl = document.getElementById("cancelarMotivoEr");
   const motivo = motivoEl.value.trim();
   if(!motivo){ motivoEl.classList.add("invalido"); document.getElementById("cancelarErroEr").classList.add("show"); motivoEl.focus(); return; }
-  if(!podeCancelarEr(v)){ fecharCancelarEr(); return; }
   const por = usuarioAtualNome() || "Não identificado";
+  if(cancelarModoPedidoEr){
+    if(!podePedirCancelamentoEr(v)){ fecharCancelarEr(); return; }
+    v.pedidoCancelamento = {por:"solicitante", nome: por, motivo, em: new Date()};
+    v.historico.push({status:v.status, data:new Date(), usuario: por, evento:`Pediu cancelamento (aguardando o motorista): ${motivo}`});
+    fecharCancelarEr(); atualizarTelasEr(); abrirDrawerEr(v.id);
+    return;
+  }
+  if(!podeCancelarEr(v)){ fecharCancelarEr(); return; }
   v.status = "cancelada";
   v.cancelamento = {motivo, por, em: new Date()};
   v.historico.push({status:"cancelada", data:new Date(), usuario: por, evento:`Cancelada — motivo: ${motivo}`});
   fecharCancelarEr();
+  atualizarTelasEr();
+  abrirDrawerEr(v.id);
+});
+
+document.getElementById("erPedidoCancel").addEventListener("click", (e)=>{
+  const b = e.target.closest("[data-ped]");
+  const v = VIAGENS.find(x=>x.id===viagemAtualId);
+  if(!b || !v || !v.pedidoCancelamento) return;
+  const eu = usuarioAtualNome() || "Não identificado";
+  if(b.dataset.ped === "aceitar" && podeResponderPedidoMotoristaEr(v)) finalizarCancelamentoEr(v, eu);
+  else if(b.dataset.ped === "cancelar-ja" && usuarioAtualGestor()) finalizarCancelamentoEr(v, `${eu} (gestor)`);
+  else if(b.dataset.ped === "recusar" && (podeResponderPedidoMotoristaEr(v) || usuarioAtualGestor())) recusarCancelamentoEr(v, eu);
+  else return;
   atualizarTelasEr();
   abrirDrawerEr(v.id);
 });
@@ -2158,7 +2256,7 @@ const wizErroEl = document.getElementById("formErroEr");
 const nvParadasEl = document.getElementById("nvParadas");
 
 function campo(id){ return document.getElementById(id).value; }
-function dadosVaziosEr(){ return {solicitante:"", setor:"", dataViagem: paraDataLocalISO(new Date()), horario:"", prioridade:"normal", projetoNumero:"", motorista:"", pesoKg:"", volumeM3:"", duasPessoas:false}; }
+function dadosVaziosEr(){ return {solicitante:"", setor:"", dataViagem: paraDataLocalISO(new Date()), horario:"", prioridade:"normal", telefone:"", projetoNumero:"", motorista:"", pesoKg:"", volumeM3:"", duasPessoas:false}; }
 // Número opcional do formulário: vazio fica "", senão número com no máximo 2 casas.
 function numeroOpcional(id){ const v = parseFloat(String(campo(id)).replace(",", ".")); return isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : ""; }
 function paradaVazia(){ return {cep:"", endereco:"", numero:"", bairro:"", cidade:"", estado:"", instrucoes:"", anexos:[], coord:null, coordCep:""}; }
@@ -2167,6 +2265,7 @@ function lerDadosEr(){
   return {solicitante: campo("fSolicitanteEr").trim(), setor: campo("fSetorEr"), dataViagem: campo("fDataViagemEr"),
           projetoNumero: campo("fProjetoEr").trim(), motorista: campo("fMotoristaEr").trim(),
           horario: campo("fHorarioEr"), prioridade: PRIORIDADES[campo("fPrioridadeEr")] ? campo("fPrioridadeEr") : "normal",
+          telefone: mascaraTelefone(campo("fTelefoneEr")),
           pesoKg: numeroOpcional("fPesoEr"), volumeM3: numeroOpcional("fVolumeEr"), duasPessoas: document.getElementById("fDuasPessoasEr").checked};
 }
 const CAMPOS_DADOS_OBRIG = ["fSolicitanteEr","fSetorEr","fDataViagemEr","fMotoristaEr"];
@@ -2288,6 +2387,7 @@ function preencherDadosForm(){
   document.getElementById("fProjetoEr").value = d.projetoNumero;
   document.getElementById("fMotoristaEr").value = d.motorista;
   document.getElementById("fHorarioEr").value = d.horario || "";
+  document.getElementById("fTelefoneEr").value = d.telefone || "";
   document.getElementById("fPrioridadeEr").value = d.prioridade || "normal";
   document.getElementById("fPesoEr").value = d.pesoKg || "";
   document.getElementById("fVolumeEr").value = d.volumeM3 || "";
@@ -2326,7 +2426,7 @@ function abrirModalEdicaoEr(id){
     dados: {
       solicitante: v.solicitante, setor: SETORES_ER.includes(v.setor) ? v.setor : "Administrativo",
       dataViagem: paraDataLocalISO(v.data), projetoNumero: v.projetoNumero || "", motorista: v.motorista || "",
-      horario: v.horario || "", prioridade: v.prioridade || "normal", pesoKg: v.pesoKg || "", volumeM3: v.volumeM3 || "", duasPessoas: !!v.duasPessoas,
+      horario: v.horario || "", prioridade: v.prioridade || "normal", telefone: v.telefoneSolicitante || "", pesoKg: v.pesoKg || "", volumeM3: v.volumeM3 || "", duasPessoas: !!v.duasPessoas,
     },
     paradas,
   };
@@ -2377,6 +2477,7 @@ document.getElementById("fMotoristaEr").addEventListener("input", atualizarAviso
 document.getElementById("wizPassoDados").addEventListener("input", (e)=>{ e.target.classList.remove("invalido"); agendarAvisosNv(); });
 document.getElementById("wizPassoDados").addEventListener("change", (e)=>{ e.target.classList.remove("invalido"); agendarAvisosNv(); });
 
+document.getElementById("fTelefoneEr").addEventListener("input", (e)=>{ e.target.value = mascaraTelefone(e.target.value); });
 document.getElementById("infoPrioridadeBtn").addEventListener("click", (e)=>{
   e.preventDefault();
   const pop = document.getElementById("infoPrioridade");
@@ -2604,12 +2705,12 @@ document.getElementById("wizConcluir").addEventListener("click", ()=>{
       v.historico.push({status:v.status, data:new Date(), usuario: usuarioAtualNome() || "Não identificado", evento:"Viagem ajustada e enviada de novo ao motorista"});
     }
     if(v) Object.assign(v, {data: dataViagem, solicitante: d.solicitante, setor: d.setor, projetoNumero: d.projetoNumero,
-      motorista: d.motorista, horario: d.horario, prioridade: d.prioridade, pesoKg: d.pesoKg, volumeM3: d.volumeM3, duasPessoas: d.duasPessoas, origem, destino, paradas});
+      motorista: d.motorista, horario: d.horario, prioridade: d.prioridade, telefoneSolicitante: d.telefone, pesoKg: d.pesoKg, volumeM3: d.volumeM3, duasPessoas: d.duasPessoas, origem, destino, paradas});
     idAbrir = modoEdicaoIdEr;
   } else {
     const nova = {
       id: novoId(), data: dataViagem, solicitante: d.solicitante, setor: d.setor, projetoNumero: d.projetoNumero,
-      motorista: d.motorista, horario: d.horario, prioridade: d.prioridade, pesoKg: d.pesoKg, volumeM3: d.volumeM3, duasPessoas: d.duasPessoas,
+      motorista: d.motorista, horario: d.horario, prioridade: d.prioridade, telefoneSolicitante: d.telefone, pesoKg: d.pesoKg, volumeM3: d.volumeM3, duasPessoas: d.duasPessoas,
       origem, destino, atividade: "", observacao: "", paradas,
       status: "pendente", historico: [{status:"pendente", data:new Date(), usuario: usuarioAtualNome() || d.solicitante}],
     };
@@ -2802,6 +2903,7 @@ function htmlCorridaMc(v, grupo, atual){
     ${grupo !== "andamento" ? `<div class="mc-rota">${esc(v.origem)}<span class="rota-seta">→</span>${esc(v.destino)}${nIntermed(v) ? `<div class="table-subtext" style="font-size:12px;">+ ${nIntermed(v)} parada(s) no caminho</div>` : ""}</div>` : ""}
     ${destaque}
     ${acoes}
+    ${grupo === "andamento" ? htmlCancelamentoMc(v) : ""}
     <div class="mc-meta"><span><span class="rot">Solicitante:</span> <b>${esc(v.solicitante)}</b></span><span class="badge setor">${esc(v.setor)}</span></div>
     <details class="mc-paradas" data-id="${idAttr}" ${abertas ? "open" : ""}><summary>${resumoParadas}</summary>${listaParadas}</details>
   </article>`;
@@ -2900,6 +3002,25 @@ function focarCartaoMc(id){
   if(card && typeof card.scrollIntoView === "function") card.scrollIntoView({block:"start", behavior:"smooth"});
 }
 function atualizarTelasEr(){ renderTabelaEr(); renderKanbanEr(); renderMinhasCorridas(); }
+function htmlCancelamentoMc(v){
+  const idAttr = esc(v.id), ped = v.pedidoCancelamento;
+  if(ped && ped.por === "solicitante") return `<div class="mc-pedido-cancel">⚠ <b>${esc(ped.nome)} pediu para cancelar esta corrida.</b><div>Motivo: ${esc(ped.motivo)}</div>
+      <div class="mc-botoes"><button type="button" class="btn-primary mc-btn btn-perigo" data-acao="aceitar-cancel" data-id="${idAttr}">Aceitar cancelamento</button>
+      <button type="button" class="er-btn mc-btn" data-acao="manter-corrida" data-id="${idAttr}">Manter corrida</button></div></div>`;
+  if(ped && ped.por === "motorista") return `<div class="mc-pedido-cancel espera">⏳ <b>Você pediu para cancelar.</b> Aguardando ${esc(v.solicitante)} aceitar. Se não aceitar, a corrida continua.<div style="margin-top:6px;">${htmlLigar(v.solicitante, v.telefoneSolicitante)}</div></div>`;
+  return `<button type="button" class="mc-link mc-link-cancelar" data-acao="pedir-cancel" data-id="${idAttr}">✕ Cancelar corrida</button>`;
+}
+function abrirPedirCancelamentoMc(id){
+  const v = corridaDoMotorista(id);
+  if(!v || v.pedidoCancelamento) return;
+  const corpo = `<p class="mc-dica" style="margin:0;">Ligue para quem pediu e combine. A corrida só é cancelada quando <b>${esc(v.solicitante)} aceitar</b>; se não aceitar, ela continua.</p>
+    <div>${htmlLigar(v.solicitante, v.telefoneSolicitante)}</div>
+    <div class="form-field"><label for="mcCancelMotivo">Motivo *</label><textarea id="mcCancelMotivo" maxlength="300" placeholder="Ex.: veículo quebrou"></textarea></div>
+    <p class="form-erro" id="mcSheetErro"></p>`;
+  const rodape = `<button type="button" class="er-btn mc-btn" data-sheet="cancelar">Voltar</button>
+    <button type="button" class="btn-primary mc-btn btn-perigo" data-sheet="confirmar">Pedir cancelamento</button>`;
+  abrirSheetMc("Cancelar corrida", corpo, rodape, {tipo:"pedir-cancel", id});
+}
 function corridaDoMotorista(id){
   const v = VIAGENS.find(x => x.id === id);
   return (v && motoristaLogado && v.motorista === motoristaLogado) ? v : null;
@@ -3099,6 +3220,17 @@ mcSheetEl.addEventListener("click", (e)=>{
   if(b.dataset.sheet === "cancelar"){ fecharSheetMc(); return; }
   if(b.dataset.sheet === "foto"){ document.getElementById("mcFotoInput").click(); return; }
   if(b.dataset.sheet === "tirar-foto"){ ctx.foto = null; document.getElementById("mcFotoPreview").innerHTML = ""; return; }
+  if(b.dataset.sheet === "confirmar" && ctx.tipo === "pedir-cancel"){
+    const motivo = document.getElementById("mcCancelMotivo").value.trim();
+    if(!motivo){ const erro = document.getElementById("mcSheetErro"); erro.textContent = "Escreva o motivo."; erro.classList.add("show"); return; }
+    const v = corridaDoMotorista(ctx.id);
+    fecharSheetMc();
+    if(!v || v.pedidoCancelamento) return;
+    v.pedidoCancelamento = {por:"motorista", nome: motoristaLogado, motivo, em: new Date()};
+    v.historico.push({status:v.status, data:new Date(), usuario: motoristaLogado, evento:`Motorista pediu cancelamento (aguardando quem pediu): ${motivo}`});
+    atualizarTelasEr();
+    return;
+  }
   if(b.dataset.sheet === "confirmar" && ctx.tipo === "nao"){
     const erro = document.getElementById("mcSheetErro");
     let motivo = ctx.motivo;
@@ -3158,6 +3290,9 @@ mcSheetEl.addEventListener("input", (e)=>{ if(e.target.id === "mcRecebidoPor") e
       case "aceitar": aceitarCorrida(id, false); break;
       case "aceitar-ajudante": aceitarCorrida(id, true); break;
       case "nao-consigo": abrirNaoConsigoMc(id); return;
+      case "pedir-cancel": abrirPedirCancelamentoMc(id); return;
+      case "aceitar-cancel": { const v = corridaDoMotorista(id); if(v && v.pedidoCancelamento && v.pedidoCancelamento.por === "solicitante"){ finalizarCancelamentoEr(v, motoristaLogado); atualizarTelasEr(); } return; }
+      case "manter-corrida": { const v = corridaDoMotorista(id); if(v && v.pedidoCancelamento && v.pedidoCancelamento.por === "solicitante"){ recusarCancelamentoEr(v, motoristaLogado); atualizarTelasEr(); } return; }
       case "ver-novas": verNovasMc(); return;
       case "iniciar": iniciarRotaCorrida(id); break;
       case "chegada": abrirConfirmacaoChegadaMc(id, idx); return;
