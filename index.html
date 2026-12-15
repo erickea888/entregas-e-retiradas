@@ -453,6 +453,25 @@
   .aviso-permissao{margin:10px 0 0; padding:8px 10px; border-radius:8px; background:var(--panel-2); border:1px solid var(--border); font-size:12px; color:var(--muted); line-height:1.5;}
   #kanbanAvisoEr{margin:0 0 12px;}
   .kanban-card.travado{cursor:pointer;}
+  .selos-linha{display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;}
+  .kanban-card .selos-linha{margin:2px 0 4px;}
+  .selo-pr, .selo-info{display:inline-flex; align-items:center; gap:3px; padding:1px 8px; border-radius:999px; font-size:10.5px; font-weight:700; white-space:nowrap; border:1px solid transparent;}
+  .selo-info{background:var(--panel-2); border-color:var(--border); color:var(--text); font-weight:600;}
+  .selo-hora{border-color:rgba(245,158,11,.5); background:rgba(245,158,11,.1);}
+  .pr-urgente{background:var(--danger); color:#fff;}
+  .pr-alta{background:rgba(245,158,11,.15); color:#b45309; border-color:rgba(245,158,11,.5);}
+  [data-theme="dark"] .pr-alta{color:var(--warn);}
+  .pr-normal{background:rgba(59,130,246,.08); color:var(--accent); border-color:rgba(59,130,246,.3);}
+  .pr-baixa{background:var(--panel-2); color:var(--muted); border-color:var(--border);}
+  .kanban-card.urgente, .mc-card.urgente{border:2px solid var(--danger); box-shadow:0 0 0 3px rgba(239,68,68,.12);}
+  tr.er-row.urgente td{background:rgba(239,68,68,.05);}
+  tr.er-row.urgente td:first-child{box-shadow:inset 4px 0 0 var(--danger);}
+  .label-com-info{display:flex; align-items:center; gap:6px;}
+  .info-btn{width:18px; height:18px; border-radius:50%; border:1px solid var(--border); background:var(--panel-2); color:var(--accent); font-size:11px; font-weight:800; font-family:Georgia, serif; font-style:italic; line-height:1; cursor:pointer; padding:0; display:inline-flex; align-items:center; justify-content:center;}
+  .info-btn:hover, .info-btn[aria-expanded="true"]{border-color:var(--accent); background:rgba(59,130,246,.1);}
+  .info-pop{margin-top:6px; padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--panel-2); font-size:12px; line-height:1.6; text-transform:none; letter-spacing:0; font-weight:400; color:var(--text);}
+  .check-linha{display:flex !important; align-items:center; gap:8px; font-size:12.5px !important; text-transform:none !important; letter-spacing:0 !important; color:var(--text) !important; font-weight:600 !important; cursor:pointer;}
+  .check-linha input{width:18px !important; height:18px; flex:none;}
   .roteiro-lista{display:flex; flex-direction:column; gap:10px;}
   .roteiro-item{display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:var(--panel-2);}
   .roteiro-links{display:flex; flex-wrap:wrap; gap:6px;}
@@ -730,7 +749,9 @@
       <div class="er-info-item"><div class="rot">Nº do projeto</div><div class="val" id="erInfoProjeto"></div></div>
       <div class="er-info-item"><div class="rot">Responsável pela viagem</div><div class="val" id="erInfoMotorista"></div></div>
       <div class="er-info-item"><div class="rot">Data da viagem</div><div class="val" id="erInfoDataViagem"></div></div>
-      <div class="er-info-item"><div class="rot">Tamanho da carga</div><div class="val" id="erInfoCarga"></div></div>
+      <div class="er-info-item"><div class="rot">Prioridade</div><div class="val" id="erInfoPrioridade"></div></div>
+      <div class="er-info-item"><div class="rot">Horário combinado</div><div class="val" id="erInfoHorario"></div></div>
+      <div class="er-info-item"><div class="rot">Carga</div><div class="val" id="erInfoCarga"></div></div>
     </div>
     <div style="margin-bottom:18px;">
       <p class="er-section-title">Percurso</p>
@@ -906,19 +927,42 @@
             <input type="date" id="fDataViagemEr">
           </div>
           <div class="form-field">
+            <label for="fHorarioEr">Horário combinado</label>
+            <input type="time" id="fHorarioEr">
+            <p class="form-hint">Opcional. Chegar na retirada até este horário. Viagem com horário passa na frente das sem horário.</p>
+          </div>
+          <div class="form-field">
+            <label for="fPrioridadeEr" class="label-com-info">Prioridade
+              <button type="button" class="info-btn" id="infoPrioridadeBtn" aria-expanded="false" aria-controls="infoPrioridade" title="O que é cada prioridade">i</button>
+            </label>
+            <select id="fPrioridadeEr">
+              <option value="urgente">🔴 Urgente</option>
+              <option value="alta">🟠 Alta</option>
+              <option value="normal" selected>🔵 Normal</option>
+              <option value="baixa">⚪ Baixa</option>
+            </select>
+            <div class="info-pop" id="infoPrioridade" hidden>
+              <b>🔴 Urgente:</b> precisa ser feito o quanto antes; passa na frente de tudo no roteiro.<br>
+              <b>🟠 Alta:</b> importante; fazer logo no dia.<br>
+              <b>🔵 Normal:</b> padrão; segue a ordem do roteiro.<br>
+              <b>⚪ Baixa:</b> pode esperar; encaixar quando houver tempo.
+            </div>
+          </div>
+          <div class="form-field">
             <label for="fProjetoEr">Nº do projeto</label>
             <input type="text" id="fProjetoEr" placeholder="Opcional — ex.: PRJ-2200, CTR-1100..." maxlength="40">
           </div>
+          <div class="form-field">
+            <label for="fPesoEr">Peso (kg)</label>
+            <input type="number" id="fPesoEr" min="0" step="0.1" inputmode="decimal" placeholder="Opcional — ex.: 25">
+          </div>
+          <div class="form-field">
+            <label for="fVolumeEr">Volume (m³)</label>
+            <input type="number" id="fVolumeEr" min="0" step="0.01" inputmode="decimal" placeholder="Opcional — ex.: 0,40">
+          </div>
           <div class="form-field full">
-            <label for="fCargaEr">Tamanho da carga</label>
-            <select id="fCargaEr">
-              <option value="">Não informado</option>
-              <option value="pequena">Pequena — cabe no banco do carro</option>
-              <option value="media">Média — ocupa o porta-malas</option>
-              <option value="grande">Grande — ocupa boa parte do veículo</option>
-              <option value="duas_pessoas">Precisa de 2 pessoas para carregar</option>
-            </select>
-            <p class="form-hint">Ajuda o motorista a decidir se consegue levar (ou se precisa de ajudante).</p>
+            <label class="check-linha"><input type="checkbox" id="fDuasPessoasEr"> Precisa de 2 pessoas para carregar</label>
+            <p class="form-hint">Peso e volume ajudam o motorista a decidir se consegue levar (ou se precisa de ajudante).</p>
           </div>
           <div class="form-field full">
             <label for="fMotoristaEr">Responsável pela viagem *</label>
@@ -1034,7 +1078,36 @@ const LOCAIS_SEED = [
   {nome:"Depósito Guarulhos", cep:"07090-000", endereco:"Av. Tiradentes", numero:"1000", bairro:"Centro", cidade:"Guarulhos", estado:"SP"},
 ];
 const SETORES_ER = ["Obras","Manutenção","Administrativo"];
-const CARGA_LABEL = {pequena:"Pequena (cabe no banco)", media:"Média (porta-malas)", grande:"Grande (ocupa o veículo)", duas_pessoas:"Precisa de 2 pessoas"};
+// Prioridade da viagem (quem pede escolhe; muda a ordem do roteiro): Urgente > com horário > Alta > Normal > Baixa
+const PRIORIDADES = {
+  urgente:{nome:"Urgente", icone:"🔴", cls:"pr-urgente"},
+  alta:{nome:"Alta", icone:"🟠", cls:"pr-alta"},
+  normal:{nome:"Normal", icone:"🔵", cls:"pr-normal"},
+  baixa:{nome:"Baixa", icone:"⚪", cls:"pr-baixa"},
+};
+function rankPrioridade(v){
+  const pr = (v && v.prioridade) || "normal";
+  if(pr === "urgente") return 0;
+  if(v && v.horario) return 1;
+  return {alta:2, normal:3, baixa:4}[pr] || 3;
+}
+function horaParaMin(h){ const m = /^(\d{1,2}):(\d{2})/.exec(h || ""); return m ? (+m[1]) * 60 + (+m[2]) : null; }
+function fmtNumBR(n, casas){ return Number(n).toLocaleString("pt-BR", {maximumFractionDigits: casas}); }
+// Carga em texto curto: "25 kg · 0,4 m³ · 2 pessoas" (vazio se nada informado)
+function textoCarga(v){
+  const partes = [];
+  if(v.pesoKg) partes.push(`${fmtNumBR(v.pesoKg, 1)} kg`);
+  if(v.volumeM3) partes.push(`${fmtNumBR(v.volumeM3, 2)} m³`);
+  if(v.duasPessoas) partes.push("2 pessoas");
+  return partes.join(" · ");
+}
+// Selos que aparecem nos cards (Lista, Kanban e motorista)
+function htmlSelosViagem(v, comData){
+  const pr = PRIORIDADES[v.prioridade || "normal"];
+  return `<span class="selo-pr ${pr.cls}" title="Prioridade ${pr.nome}">${pr.icone} ${pr.nome}</span>` +
+    (comData ? `<span class="selo-info">📅 ${fmtData(v.data)}</span>` : "") +
+    (v.horario ? `<span class="selo-info selo-hora" title="Horário combinado">🕘 até ${esc(v.horario)}</span>` : "");
+}
 // Motivos prontos do "Não consigo" do motorista (sem precisar digitar na rua)
 const MOTIVOS_NAO_CONSIGO = ["Veículo cheio", "Muito peso ou volume para uma pessoa", "Fora da minha rota hoje"];
 // Estimativa do dia (mesmos números do Roteiro do Dia): velocidade média e tempo parado em cada ponto
@@ -1078,6 +1151,8 @@ function eDiaDeRodizio(dataStr){
   const [a, m, d] = dataStr.split("-").map(Number);
   return new Date(a, m - 1, d).getDay() === RODIZIO_DIA_SEMANA;
 }
+// Minutos parado em cada endereço (a melhoria do tempo por endereço troca o valor fixo pela média do local)
+function tempoServicoParada(p){ return ROTEIRO_SERVICO_MIN; }
 function minParaHora(min){ const h = Math.floor(min / 60), m = Math.round(min % 60); return `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}`; }
 // Motorista disse "não consigo" e a viagem ainda não foi ajustada (troca de motorista, data ou outro ajuste).
 function recusaAtiva(v){
@@ -1209,6 +1284,7 @@ function estimarAgendaEr(viagens, dataStr){
     naZona: o.filter(e => e.zona).length,
     esperou: o.some(e => e.esperouRodizio),
     passaRodizio: [...new Set(o.filter(e => e.passaRodizio).map(e => e.viagemId))],
+    atrasaHorario: o.filter(e => e.atrasaHorario).map(e => ({id: e.viagemId, limite: minParaHora(e.limiteMin), chegada: minParaHora(e.chegadaMin)})),
   };
 }
 // Ordem do Roteiro do Dia: heurística simples de "vizinho mais próximo" saindo da base do motorista,
@@ -1223,8 +1299,9 @@ function ordenarEtapasRoteiro(viagensDia, dataStr){
   viagensDia.forEach(v=>{
     const ps = paradasDaViagem(v);
     ps.forEach((p, k)=>{
-      etapas.push({viagemId:v.id, tipo:tipoParada(k, ps.length), ordem:k, local:rotuloParada(p),
-        coord: p.coord || obterCoordEndereco(enderecoCompleto(p)), zona: rodizio && paradaNaZonaRodizio(p)});
+      etapas.push({viagemId:v.id, tipo:tipoParada(k, ps.length), ordem:k, local:rotuloParada(p), parada:p,
+        coord: p.coord || obterCoordEndereco(enderecoCompleto(p)), zona: rodizio && paradaNaZonaRodizio(p),
+        rank: rankPrioridade(v), limiteMin: k === 0 ? horaParaMin(v.horario) : null});
     });
   });
   const restantes = etapas.slice();
@@ -1235,7 +1312,8 @@ function ordenarEtapasRoteiro(viagensDia, dataStr){
     let candidatos = restantes.filter(e => e.ordem === 0 || ordenadas.some(o => o.viagemId === e.viagemId && o.ordem === e.ordem - 1));
     // Quarta antes das 10h: começa pelo que fica fora do rodízio, se houver
     if(rodizio && relogio < RODIZIO_LIBERA_MIN){ const fora = candidatos.filter(e => !e.zona); if(fora.length) candidatos = fora; }
-    candidatos.sort((a,b)=> distanciaKm(ponto,a.coord) - distanciaKm(ponto,b.coord));
+    // Prioridade primeiro (Urgente > com horário > Alta > Normal > Baixa); empate: a mais perto
+    candidatos.sort((a,b)=> (a.rank - b.rank) || (a.limiteMin != null && b.limiteMin != null ? a.limiteMin - b.limiteMin : 0) || (distanciaKm(ponto,a.coord) - distanciaKm(ponto,b.coord)));
     const proxima = candidatos[0];
     // Almoço: passou do meio-dia e ainda não almoçou → 1 hora antes de seguir
     if(!almoco && relogio >= ALMOCO_A_PARTIR_MIN){ relogio += ALMOCO_DURACAO_MIN; almoco = true; }
@@ -1245,7 +1323,8 @@ function ordenarEtapasRoteiro(viagensDia, dataStr){
     // Rodízio: só entra na zona depois das 10:00 (espera fora até liberar)
     if(proxima.zona && relogio < RODIZIO_LIBERA_MIN){ proxima.esperouRodizio = true; relogio = RODIZIO_LIBERA_MIN; }
     proxima.chegadaMin = relogio;
-    relogio += ROTEIRO_SERVICO_MIN;
+    if(proxima.limiteMin != null && relogio > proxima.limiteMin) proxima.atrasaHorario = true;
+    relogio += tempoServicoParada(proxima.parada);
     proxima.saidaMin = relogio;
     if(proxima.zona && relogio > RODIZIO_FECHA_MIN) proxima.passaRodizio = true;
     ordenadas.push(proxima);
@@ -1481,8 +1560,9 @@ function htmlLinhaViagemEr(v){
   const motorista = v.motorista
     ? `${esc(v.motorista)}${!cadastrado && v.status !== "concluida" && v.status !== "cancelada" ? `<div class="table-subtext txt-alerta">⚠ não cadastrado</div>` : ""}`
     : `<span class="txt-alerta">—</span>`;
-  return `<tr class="er-row${semMotoristaCadastrado(v) || recusaAtiva(v) ? " linha-alerta" : ""}" data-id="${v.id}">
-      <td class="c-id"><b>${v.id}</b></td>
+  const urgente = v.prioridade === "urgente" && v.status !== "concluida" && v.status !== "cancelada";
+  return `<tr class="er-row${semMotoristaCadastrado(v) || recusaAtiva(v) ? " linha-alerta" : ""}${urgente ? " urgente" : ""}" data-id="${v.id}">
+      <td class="c-id"><b>${v.id}</b><div class="selos-linha">${htmlSelosViagem(v, false)}</div></td>
       <td class="c-data">${fmtData(v.data)}</td>
       <td class="c-solic"><span class="rot-mobile">Solicitante</span>${esc(v.solicitante)}<div class="table-subtext">${esc(v.setor)}${v.projetoNumero ? " · " + esc(v.projetoNumero) : ""}</div></td>
       <td class="c-mot"><span class="rot-mobile">Motorista</span>${motorista}</td>
@@ -1550,7 +1630,7 @@ function renderKanbanEr(){
     } else {
       doStatus.forEach(v=>{
         const card = document.createElement("div");
-        card.className = "kanban-card";
+        card.className = "kanban-card" + (v.prioridade === "urgente" && v.status !== "concluida" && v.status !== "cancelada" ? " urgente" : "");
         card.draggable = usuarioAtualGestor(); // só o gestor geral arrasta
         if(!card.draggable) card.classList.add("travado");
         card.dataset.id = v.id;
@@ -1559,6 +1639,7 @@ function renderKanbanEr(){
             <div class="kc-id">${v.id}</div>
             <button type="button" class="card-menu-btn" data-id="${v.id}" title="Mais ações">⋮</button>
           </div>
+          <div class="selos-linha">${htmlSelosViagem(v, true)}</div>
           <div class="kc-sub">${esc(v.solicitante)} · ${esc(v.setor)}</div>
           <div class="kc-rota">${htmlRotaCurta(v)}</div>
           <div class="kc-sub">🚚 ${v.motorista ? esc(v.motorista) : "—"}</div>
@@ -1691,7 +1772,9 @@ function abrirDrawerEr(id){
   document.getElementById("erInfoProjeto").textContent = v.projetoNumero || "—";
   document.getElementById("erInfoMotorista").textContent = v.motorista || "—";
   document.getElementById("erInfoDataViagem").textContent = fmtData(v.data);
-  document.getElementById("erInfoCarga").textContent = CARGA_LABEL[v.carga] || "Não informado";
+  document.getElementById("erInfoCarga").textContent = textoCarga(v) || "Não informado";
+  document.getElementById("erInfoPrioridade").innerHTML = htmlSelosViagem({prioridade: v.prioridade}, false);
+  document.getElementById("erInfoHorario").textContent = v.horario ? `Retirar até ${v.horario}` : "Sem horário";
   const avisoMot = document.getElementById("erAvisoMotorista");
   const rec = recusaAtiva(v);
   avisoMot.hidden = !rec && !(v.precisaAjudante && v.status === "pendente");
@@ -1803,7 +1886,8 @@ document.getElementById("duplicarSimEr").addEventListener("click", ()=>{
   if(!original) return;
   const copia = {
     id: novoId(), data: new Date(), solicitante: original.solicitante, setor: original.setor,
-    projetoNumero: original.projetoNumero, motorista: original.motorista, carga: original.carga || "",
+    projetoNumero: original.projetoNumero, motorista: original.motorista,
+    horario: original.horario || "", prioridade: original.prioridade || "normal", pesoKg: original.pesoKg || "", volumeM3: original.volumeM3 || "", duasPessoas: !!original.duasPessoas,
     origem: original.origem, destino: original.destino, atividade: original.atividade || "",
     // a cópia começa do zero para o motorista: sem aceite e sem chegadas marcadas
     paradas: JSON.parse(JSON.stringify(paradasDaViagem(original))).map(p=>{ delete p.chegadaEm; delete p.comprovante; return p; }),
@@ -1905,7 +1989,9 @@ async function gerarRelatorioPdf(v){
   campo("Setor", v.setor);
   campo("Nº do projeto", v.projetoNumero || "—");
   campo("Motorista", v.motorista || "—");
-  if(v.carga) campo("Tamanho da carga", CARGA_LABEL[v.carga]);
+  campo("Prioridade", PRIORIDADES[v.prioridade || "normal"].nome);
+  if(v.horario) campo("Horário combinado", `Retirar até ${v.horario}`);
+  if(textoCarga(v)) campo("Carga", textoCarga(v));
   if(v.precisaAjudante) campo("Ajudante", "Sim, o motorista pediu ajudante");
   if(v.aceitaEm) campo("Aceita pelo motorista", fmtDataHora(v.aceitaEm));
   if(inicio) campo("Início da rota", fmtDataHora(inicio));
@@ -2072,12 +2158,16 @@ const wizErroEl = document.getElementById("formErroEr");
 const nvParadasEl = document.getElementById("nvParadas");
 
 function campo(id){ return document.getElementById(id).value; }
-function dadosVaziosEr(){ return {solicitante:"", setor:"", dataViagem: paraDataLocalISO(new Date()), projetoNumero:"", motorista:"", carga:""}; }
+function dadosVaziosEr(){ return {solicitante:"", setor:"", dataViagem: paraDataLocalISO(new Date()), horario:"", prioridade:"normal", projetoNumero:"", motorista:"", pesoKg:"", volumeM3:"", duasPessoas:false}; }
+// Número opcional do formulário: vazio fica "", senão número com no máximo 2 casas.
+function numeroOpcional(id){ const v = parseFloat(String(campo(id)).replace(",", ".")); return isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : ""; }
 function paradaVazia(){ return {cep:"", endereco:"", numero:"", bairro:"", cidade:"", estado:"", instrucoes:"", anexos:[], coord:null, coordCep:""}; }
 function mascaraCep(v){ const d = String(v).replace(/\D/g,"").slice(0,8); return d.length > 5 ? d.slice(0,5) + "-" + d.slice(5) : d; }
 function lerDadosEr(){
   return {solicitante: campo("fSolicitanteEr").trim(), setor: campo("fSetorEr"), dataViagem: campo("fDataViagemEr"),
-          projetoNumero: campo("fProjetoEr").trim(), motorista: campo("fMotoristaEr").trim(), carga: campo("fCargaEr")};
+          projetoNumero: campo("fProjetoEr").trim(), motorista: campo("fMotoristaEr").trim(),
+          horario: campo("fHorarioEr"), prioridade: PRIORIDADES[campo("fPrioridadeEr")] ? campo("fPrioridadeEr") : "normal",
+          pesoKg: numeroOpcional("fPesoEr"), volumeM3: numeroOpcional("fVolumeEr"), duasPessoas: document.getElementById("fDuasPessoasEr").checked};
 }
 const CAMPOS_DADOS_OBRIG = ["fSolicitanteEr","fSetorEr","fDataViagemEr","fMotoristaEr"];
 // O solicitante escreve o endereço; o CEP é opcional e só ajuda a preencher.
@@ -2197,7 +2287,11 @@ function preencherDadosForm(){
   document.getElementById("fDataViagemEr").value = d.dataViagem;
   document.getElementById("fProjetoEr").value = d.projetoNumero;
   document.getElementById("fMotoristaEr").value = d.motorista;
-  document.getElementById("fCargaEr").value = d.carga || "";
+  document.getElementById("fHorarioEr").value = d.horario || "";
+  document.getElementById("fPrioridadeEr").value = d.prioridade || "normal";
+  document.getElementById("fPesoEr").value = d.pesoKg || "";
+  document.getElementById("fVolumeEr").value = d.volumeM3 || "";
+  document.getElementById("fDuasPessoasEr").checked = !!d.duasPessoas;
   CAMPOS_DADOS_OBRIG.forEach(id=> document.getElementById(id).classList.remove("invalido"));
   atualizarAvisoMotoristaEr();
 }
@@ -2231,7 +2325,8 @@ function abrirModalEdicaoEr(id){
   wiz = {
     dados: {
       solicitante: v.solicitante, setor: SETORES_ER.includes(v.setor) ? v.setor : "Administrativo",
-      dataViagem: paraDataLocalISO(v.data), projetoNumero: v.projetoNumero || "", motorista: v.motorista || "", carga: v.carga || "",
+      dataViagem: paraDataLocalISO(v.data), projetoNumero: v.projetoNumero || "", motorista: v.motorista || "",
+      horario: v.horario || "", prioridade: v.prioridade || "normal", pesoKg: v.pesoKg || "", volumeM3: v.volumeM3 || "", duasPessoas: !!v.duasPessoas,
     },
     paradas,
   };
@@ -2282,6 +2377,13 @@ document.getElementById("fMotoristaEr").addEventListener("input", atualizarAviso
 document.getElementById("wizPassoDados").addEventListener("input", (e)=>{ e.target.classList.remove("invalido"); agendarAvisosNv(); });
 document.getElementById("wizPassoDados").addEventListener("change", (e)=>{ e.target.classList.remove("invalido"); agendarAvisosNv(); });
 
+document.getElementById("infoPrioridadeBtn").addEventListener("click", (e)=>{
+  e.preventDefault();
+  const pop = document.getElementById("infoPrioridade");
+  pop.hidden = !pop.hidden;
+  e.currentTarget.setAttribute("aria-expanded", String(!pop.hidden));
+});
+
 // ---- Avisos para quem pede: agenda do motorista no dia (A) e "ele já vai neste endereço" (B) ----
 let avisosNvTimer = null;
 function agendarAvisosNv(){ clearTimeout(avisosNvTimer); avisosNvTimer = setTimeout(atualizarAvisosNv, 250); }
@@ -2296,9 +2398,10 @@ function atualizarAvisosNv(){
   box.hidden = !motorista || !d.dataViagem;
   if(!box.hidden){
     const rascunho = wiz.paradas.filter(p => (p.endereco || "").trim() || (p.cidade || "").trim());
-    const comEsta = estimarAgendaEr(rascunho.length ? outras.concat([{id:"(esta viagem)", paradas: rascunho}]) : outras, d.dataViagem);
+    const comEsta = estimarAgendaEr(rascunho.length ? outras.concat([{id:"(esta viagem)", paradas: rascunho, prioridade: d.prioridade, horario: d.horario}]) : outras, d.dataViagem);
     const ruimRodizio = !!(comEsta && comEsta.passaRodizio.length);
-    box.classList.toggle("alerta", !!(comEsta && comEsta.excede) || ruimRodizio);
+    const ruimHorario = !!(comEsta && comEsta.atrasaHorario.length);
+    box.classList.toggle("alerta", !!(comEsta && comEsta.excede) || ruimRodizio || ruimHorario);
     box.innerHTML = !outras.length && !rascunho.length
       ? `📅 <b>${esc(motorista)}</b> está livre em ${dataFmt}.`
       : `📅 <b>Agenda de ${esc(motorista)} em ${dataFmt}:</b> ${outras.length ? `${outras.length} corrida(s) já marcada(s)` : "nenhuma outra corrida"}` +
@@ -2309,6 +2412,7 @@ function atualizarAvisosNv(){
             (comEsta.esperou ? " O roteiro deixa essas paradas para depois das 10:00." : "") +
             (ruimRodizio ? `<br>⚠ <b>Pela estimativa, ${comEsta.passaRodizio.map(esc).join(", ")} ficaria no rodízio depois das 17:00.</b> Considere outra data.` : "")
           : "") +
+        (ruimHorario ? `<br>⚠ <b>Horário combinado em risco:</b> ${comEsta.atrasaHorario.map(a=> `${esc(a.id)} (até ${a.limite}, chegada prevista ${a.chegada})`).join(", ")}. Considere outra data, outro motorista ou prioridade maior.` : "") +
         `<div class="form-hint">Estimativa em linha reta, saindo da base às 08:00, com 1h de almoço a partir das 12:00${comEsta && comEsta.rodizio ? " e o rodízio de quarta (contorno aproximado do centro expandido)" : ""} — só para ter noção do dia.</div>`;
   }
   // B. Mesmo endereço no mesmo dia para o mesmo motorista: só informa, quem decide é o motorista
@@ -2500,12 +2604,13 @@ document.getElementById("wizConcluir").addEventListener("click", ()=>{
       v.historico.push({status:v.status, data:new Date(), usuario: usuarioAtualNome() || "Não identificado", evento:"Viagem ajustada e enviada de novo ao motorista"});
     }
     if(v) Object.assign(v, {data: dataViagem, solicitante: d.solicitante, setor: d.setor, projetoNumero: d.projetoNumero,
-      motorista: d.motorista, carga: d.carga, origem, destino, paradas});
+      motorista: d.motorista, horario: d.horario, prioridade: d.prioridade, pesoKg: d.pesoKg, volumeM3: d.volumeM3, duasPessoas: d.duasPessoas, origem, destino, paradas});
     idAbrir = modoEdicaoIdEr;
   } else {
     const nova = {
       id: novoId(), data: dataViagem, solicitante: d.solicitante, setor: d.setor, projetoNumero: d.projetoNumero,
-      motorista: d.motorista, carga: d.carga, origem, destino, atividade: "", observacao: "", paradas,
+      motorista: d.motorista, horario: d.horario, prioridade: d.prioridade, pesoKg: d.pesoKg, volumeM3: d.volumeM3, duasPessoas: d.duasPessoas,
+      origem, destino, atividade: "", observacao: "", paradas,
       status: "pendente", historico: [{status:"pendente", data:new Date(), usuario: usuarioAtualNome() || d.solicitante}],
     };
     VIAGENS.unshift(nova);
@@ -2677,12 +2782,15 @@ function htmlCorridaMc(v, grupo, atual){
 
   // Selos de apoio à decisão: tamanho da carga, ajudante pedido e outras corridas no mesmo endereço.
   const selos = [];
-  if(v.carga) selos.push(`<span class="mc-selo${v.carga === "duas_pessoas" || v.carga === "grande" ? " forte" : ""}">📦 Carga: ${CARGA_LABEL[v.carga]}</span>`);
+  const pr = PRIORIDADES[v.prioridade || "normal"];
+  if(v.prioridade && v.prioridade !== "normal") selos.push(`<span class="selo-pr ${pr.cls}">${pr.icone} ${pr.nome}</span>`);
+  if(v.horario) selos.push(`<span class="mc-selo forte">🕘 Retirar até ${esc(v.horario)}</span>`);
+  if(textoCarga(v)) selos.push(`<span class="mc-selo${v.duasPessoas ? " forte" : ""}">📦 ${textoCarga(v)}</span>`);
   if(v.precisaAjudante && grupo !== "concluida") selos.push(`<span class="mc-selo forte">🤝 Você pediu ajudante</span>`);
   if(grupo !== "concluida") mesmoLocalMc(v).forEach(t=> selos.push(`<span class="mc-selo local">📍 ${t}</span>`));
   const recem = grupo === "nova" && mcRecemChegadas.has(v.id);
 
-  return `<article class="mc-card ${grupo}${atual ? " mc-atual" : ""}${recem ? " recem" : ""}" data-card="${idAttr}">
+  return `<article class="mc-card ${grupo}${atual ? " mc-atual" : ""}${recem ? " recem" : ""}${v.prioridade === "urgente" && grupo !== "concluida" ? " urgente" : ""}" data-card="${idAttr}">
     ${atual ? `<div class="mc-atual-rot">Corrida atual</div>` : ""}
     <div class="mc-head">
       <div><div class="mc-id">${idAttr}</div><div class="mc-data">${dia ? `<b>${dia}</b> · ` : ""}${fmtData(v.data)}${v.projetoNumero ? ` · ${esc(v.projetoNumero)}` : ""}</div>${grupo !== "concluida" && mcPosRoteiro.has(v.id) ? `<div class="mc-ordem">🧭 ${mcPosRoteiro.get(v.id)}ª no roteiro ${dia === "Hoje" ? "de hoje" : "do dia"}</div>` : ""}</div>
