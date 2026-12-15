@@ -41,6 +41,8 @@ Funções e estados importantes: `LOCAIS_SEED`, `SETORES_ER`, `TIPO_PARADA_LABEL
 
 - **Abre vazio por padrão (decisão do autor, 15/12/2026):** o site abre sem viagens, para testar do zero; com `?exemplos=1` no endereço carrega as viagens de exemplo (demonstração). Link no rodapé do menu lateral para alternar. Os dados continuam só na memória da página: recarregar apaga o que foi criado.
 
+- **Regras do dia do motorista (autor, 15/12/2026):** sai da base às **08:00**; **almoço de 1 hora** (das 12:00 às 13:00, ou pelo menos 1h): entra na estimativa quando o dia passa do meio-dia; **rodízio de SP às quartas-feiras**: paradas no centro expandido só entre **10:00 e 17:00** (o roteiro começa pelas paradas de fora e, se precisar, espera dar 10:00; alerta se alguma ficar no rodízio depois das 17:00). Expediente até 18:00. A zona é um contorno aproximado do minianel viário (`RODIZIO_ZONA`); endereço em São Paulo sem posição exata conta como dentro, por segurança. O relógio fica em `ordenarEtapasRoteiro` (usada pela agenda da Nova Viagem, pela ordem do motorista e pelo link do Google Maps). Na versão real: dia do rodízio por veículo (final da placa) e mapa oficial da CET.
+
 ## Em discussão (NÃO implementar antes de fechar com o autor)
 
 O autor avisou em 25/11/2026 que parte do fluxo pode ter sido entendida errado e vai trazer ajustes. Antes de mexer, confirmar o entendimento com ele.

@@ -1040,6 +1040,45 @@ const MOTIVOS_NAO_CONSIGO = ["Veículo cheio", "Muito peso ou volume para uma pe
 // Estimativa do dia (mesmos números do Roteiro do Dia): velocidade média e tempo parado em cada ponto
 const ROTEIRO_VEL_KMH = 28;
 const ROTEIRO_SERVICO_MIN = 20;
+// Regras do dia do motorista (definidas pelo autor em 15/12/2026)
+const EXPEDIENTE_INICIO_MIN = 8 * 60;   // sai da base às 08:00
+const EXPEDIENTE_FIM_MIN = 18 * 60;
+const ALMOCO_A_PARTIR_MIN = 12 * 60;    // almoço das 12:00 às 13:00, ou pelo menos 1 hora
+const ALMOCO_DURACAO_MIN = 60;
+// Rodízio municipal de São Paulo: às quartas o veículo não pode circular no centro expandido
+// antes das 10:00 nem depois das 17:00 (dentro do expediente).
+const RODIZIO_DIA_SEMANA = 3;           // 0 = domingo ... 3 = quarta-feira
+const RODIZIO_LIBERA_MIN = 10 * 60;
+const RODIZIO_FECHA_MIN = 17 * 60;
+// Contorno APROXIMADO do centro expandido (minianel viário: marginais Tietê e Pinheiros, avenidas dos
+// Bandeirantes, Tancredo Neves e Salim Farah Maluf). Serve só para a estimativa; na versão real usar o mapa oficial da CET.
+const RODIZIO_ZONA = [
+  [-23.512,-46.722],[-23.517,-46.680],[-23.513,-46.640],[-23.520,-46.610],[-23.530,-46.578],
+  [-23.553,-46.568],[-23.578,-46.574],[-23.598,-46.595],[-23.607,-46.615],[-23.612,-46.640],
+  [-23.610,-46.665],[-23.603,-46.690],[-23.585,-46.697],[-23.560,-46.705],[-23.540,-46.715],
+];
+function pontoNoPoligono(pt, pol){
+  let dentro = false;
+  for(let i = 0, j = pol.length - 1; i < pol.length; j = i++){
+    const [yi, xi] = pol[i], [yj, xj] = pol[j];
+    if(((yi > pt[0]) !== (yj > pt[0])) && (pt[1] < (xj - xi) * (pt[0] - yi) / (yj - yi) + xi)) dentro = !dentro;
+  }
+  return dentro;
+}
+// Parada dentro da zona do rodízio? Fora de São Paulo: não. Com posição (CEP ou busca): pelo contorno.
+// Em São Paulo sem posição exata: considera dentro, por segurança.
+function paradaNaZonaRodizio(p){
+  if(!p) return false;
+  if(p.cidade && normalizarNome(p.cidade) !== "sao paulo") return false;
+  if(p.coord) return pontoNoPoligono(p.coord, RODIZIO_ZONA);
+  return normalizarNome(p.cidade) === "sao paulo";
+}
+function eDiaDeRodizio(dataStr){
+  if(!dataStr) return false;
+  const [a, m, d] = dataStr.split("-").map(Number);
+  return new Date(a, m - 1, d).getDay() === RODIZIO_DIA_SEMANA;
+}
+function minParaHora(min){ const h = Math.floor(min / 60), m = Math.round(min % 60); return `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}`; }
 // Motorista disse "não consigo" e a viagem ainda não foi ajustada (troca de motorista, data ou outro ajuste).
 function recusaAtiva(v){
   return v && v.recusa && v.status === "pendente" && !v.aceitaEm && v.recusa.motorista === v.motorista ? v.recusa : null;
@@ -1163,36 +1202,57 @@ function viagensDoRoteiro(motorista, dataStr){
 // Agenda estimada de um motorista num dia (linha reta, como o plano B do Roteiro): para mostrar a quem pede.
 function estimarAgendaEr(viagens, dataStr){
   if(!viagens.length) return null;
-  const ordenadas = ordenarEtapasRoteiro(viagens);
-  let ponto = BASE_MOTORISTA_COORD, km = 0, min = 0;
-  ordenadas.forEach(e=>{ const d = distanciaKm(ponto, e.coord); km += d; min += (d / ROTEIRO_VEL_KMH) * 60 + ROTEIRO_SERVICO_MIN; ponto = e.coord; });
-  const [ano, mes, dia] = dataStr.split("-").map(Number);
-  const fim = new Date(ano, mes - 1, dia, 8, 0, 0); fim.setMinutes(fim.getMinutes() + Math.round(min));
-  return {viagens: viagens.length, paradas: ordenadas.length, km, fim, excede: fim > new Date(ano, mes - 1, dia, 18, 0, 0)};
+  const o = ordenarEtapasRoteiro(viagens, dataStr);
+  return {
+    viagens: viagens.length, paradas: o.length, km: o.km, fimMin: o.fimMin, excede: o.fimMin > EXPEDIENTE_FIM_MIN,
+    almoco: o.almoco, rodizio: o.rodizio,
+    naZona: o.filter(e => e.zona).length,
+    esperou: o.some(e => e.esperouRodizio),
+    passaRodizio: [...new Set(o.filter(e => e.passaRodizio).map(e => e.viagemId))],
+  };
 }
 // Ordem do Roteiro do Dia: heurística simples de "vizinho mais próximo" saindo da base do motorista,
 // respeitando que a retirada acontece antes da entrega da mesma viagem. Não é um otimizador de rota
 // de verdade, é só ilustrativo. É a mesma ordem no mapa do painel e na tela Minhas corridas.
-function ordenarEtapasRoteiro(viagensDia){
+// Também simula o relógio do dia: sai às 08:00, 1h de almoço a partir das 12:00 e, às quartas,
+// paradas no rodízio só entre 10:00 e 17:00 (antes das 10h prefere as paradas fora do rodízio).
+// Cada parada sai com chegadaMin/saidaMin; a lista sai com km, fimMin, almoco e rodizio.
+function ordenarEtapasRoteiro(viagensDia, dataStr){
+  const rodizio = eDiaDeRodizio(dataStr);
   const etapas = [];
   viagensDia.forEach(v=>{
     const ps = paradasDaViagem(v);
     ps.forEach((p, k)=>{
-      etapas.push({viagemId:v.id, tipo:tipoParada(k, ps.length), ordem:k, local:rotuloParada(p), coord: p.coord || obterCoordEndereco(enderecoCompleto(p))});
+      etapas.push({viagemId:v.id, tipo:tipoParada(k, ps.length), ordem:k, local:rotuloParada(p),
+        coord: p.coord || obterCoordEndereco(enderecoCompleto(p)), zona: rodizio && paradaNaZonaRodizio(p)});
     });
   });
   const restantes = etapas.slice();
   const ordenadas = [];
-  let ponto = BASE_MOTORISTA_COORD;
+  let ponto = BASE_MOTORISTA_COORD, relogio = EXPEDIENTE_INICIO_MIN, km = 0, almoco = false;
   while(restantes.length){
     // cada parada só fica disponível depois da anterior da mesma viagem (retirada → intermediárias → destino)
-    const candidatos = restantes.filter(e => e.ordem === 0 || ordenadas.some(o => o.viagemId === e.viagemId && o.ordem === e.ordem - 1));
+    let candidatos = restantes.filter(e => e.ordem === 0 || ordenadas.some(o => o.viagemId === e.viagemId && o.ordem === e.ordem - 1));
+    // Quarta antes das 10h: começa pelo que fica fora do rodízio, se houver
+    if(rodizio && relogio < RODIZIO_LIBERA_MIN){ const fora = candidatos.filter(e => !e.zona); if(fora.length) candidatos = fora; }
     candidatos.sort((a,b)=> distanciaKm(ponto,a.coord) - distanciaKm(ponto,b.coord));
     const proxima = candidatos[0];
+    // Almoço: passou do meio-dia e ainda não almoçou → 1 hora antes de seguir
+    if(!almoco && relogio >= ALMOCO_A_PARTIR_MIN){ relogio += ALMOCO_DURACAO_MIN; almoco = true; }
+    const d = distanciaKm(ponto, proxima.coord);
+    km += d;
+    relogio += (d / ROTEIRO_VEL_KMH) * 60;
+    // Rodízio: só entra na zona depois das 10:00 (espera fora até liberar)
+    if(proxima.zona && relogio < RODIZIO_LIBERA_MIN){ proxima.esperouRodizio = true; relogio = RODIZIO_LIBERA_MIN; }
+    proxima.chegadaMin = relogio;
+    relogio += ROTEIRO_SERVICO_MIN;
+    proxima.saidaMin = relogio;
+    if(proxima.zona && relogio > RODIZIO_FECHA_MIN) proxima.passaRodizio = true;
     ordenadas.push(proxima);
     restantes.splice(restantes.indexOf(proxima),1);
     ponto = proxima.coord;
   }
+  Object.assign(ordenadas, {km, fimMin: relogio, almoco, rodizio});
   return ordenadas;
 }
 // Posição de cada viagem no roteiro do dia dela (1 = primeira), pela primeira parada que aparece na sequência.
@@ -1201,7 +1261,7 @@ function posicoesNoRoteiro(motorista){
   const dias = [...new Set(VIAGENS.filter(v => v.motorista === motorista).map(v => paraDataLocalISO(v.data)))];
   dias.forEach(dia=>{
     let n = 0;
-    ordenarEtapasRoteiro(viagensDoRoteiro(motorista, dia)).forEach(e=>{ if(!pos.has(e.viagemId)) pos.set(e.viagemId, ++n); });
+    ordenarEtapasRoteiro(viagensDoRoteiro(motorista, dia), dia).forEach(e=>{ if(!pos.has(e.viagemId)) pos.set(e.viagemId, ++n); });
   });
   return pos;
 }
@@ -2237,14 +2297,19 @@ function atualizarAvisosNv(){
   if(!box.hidden){
     const rascunho = wiz.paradas.filter(p => (p.endereco || "").trim() || (p.cidade || "").trim());
     const comEsta = estimarAgendaEr(rascunho.length ? outras.concat([{id:"(esta viagem)", paradas: rascunho}]) : outras, d.dataViagem);
-    const hora = dt => dt.toLocaleTimeString("pt-BR", {hour:"2-digit", minute:"2-digit"});
-    box.classList.toggle("alerta", !!(comEsta && comEsta.excede));
+    const ruimRodizio = !!(comEsta && comEsta.passaRodizio.length);
+    box.classList.toggle("alerta", !!(comEsta && comEsta.excede) || ruimRodizio);
     box.innerHTML = !outras.length && !rascunho.length
       ? `📅 <b>${esc(motorista)}</b> está livre em ${dataFmt}.`
       : `📅 <b>Agenda de ${esc(motorista)} em ${dataFmt}:</b> ${outras.length ? `${outras.length} corrida(s) já marcada(s)` : "nenhuma outra corrida"}` +
-        (comEsta ? `<br>${rascunho.length ? "Com esta viagem" : "No dia"}: ${comEsta.viagens} corrida(s) · ${comEsta.paradas} paradas · ~${comEsta.km.toFixed(0)} km · término previsto por volta de <b>${hora(comEsta.fim)}</b>` : "") +
+        (comEsta ? `<br>${rascunho.length ? "Com esta viagem" : "No dia"}: ${comEsta.viagens} corrida(s) · ${comEsta.paradas} paradas · ~${comEsta.km.toFixed(0)} km · término previsto por volta de <b>${minParaHora(comEsta.fimMin)}</b>${comEsta.almoco ? " (já com 1h de almoço)" : ""}` : "") +
         (comEsta && comEsta.excede ? `<br>⚠ <b>Passa do expediente (18:00).</b> Considere outra data ou outro motorista.` : "") +
-        `<div class="form-hint">Estimativa em linha reta, saindo da base às 08:00 — só para ter noção do dia.</div>`;
+        (comEsta && comEsta.rodizio && comEsta.naZona
+          ? `<br>🚦 <b>Quarta-feira: rodízio.</b> ${comEsta.naZona} parada(s) no centro expandido, que só podem ser feitas entre 10:00 e 17:00.` +
+            (comEsta.esperou ? " O roteiro deixa essas paradas para depois das 10:00." : "") +
+            (ruimRodizio ? `<br>⚠ <b>Pela estimativa, ${comEsta.passaRodizio.map(esc).join(", ")} ficaria no rodízio depois das 17:00.</b> Considere outra data.` : "")
+          : "") +
+        `<div class="form-hint">Estimativa em linha reta, saindo da base às 08:00, com 1h de almoço a partir das 12:00${comEsta && comEsta.rodizio ? " e o rodízio de quarta (contorno aproximado do centro expandido)" : ""} — só para ter noção do dia.</div>`;
   }
   // B. Mesmo endereço no mesmo dia para o mesmo motorista: só informa, quem decide é o motorista
   wiz.paradas.forEach((p, i)=>{
@@ -3053,7 +3118,7 @@ const MAPS_PARADAS_POR_LINK = 10;
 // Partida escrita como endereço: com coordenadas o Google mostra o nome de alguma empresa próxima e confunde.
 const BASE_MOTORISTA_ENDERECO = "Centro, Osasco - SP, Brasil";
 function paradasDoRoteiro(motorista, dataStr){
-  return ordenarEtapasRoteiro(viagensDoRoteiro(motorista, dataStr)).map(e=>{
+  return ordenarEtapasRoteiro(viagensDoRoteiro(motorista, dataStr), dataStr).map(e=>{
     const v = VIAGENS.find(x => x.id === e.viagemId);
     return paradasDaViagem(v)[e.ordem];
   });
