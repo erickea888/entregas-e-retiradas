@@ -1228,8 +1228,8 @@ const DEFINICOES_SEED = [
   {diasCriacao:2, solicitanteIdx:2, setor:"Manutenção", projeto:"CTR-1100", motoristaIdx:0, origemIdx:0, destinoIdx:3, atividadeIdx:4, status:"concluida"},
 ];
 
-// Modo "começar vazio" (?limpo=1 no endereço): abre sem as viagens de exemplo, para testar do zero.
-const MODO_LIMPO = new URLSearchParams(location.search).has("limpo");
+// Abre vazio, para testar do zero. Com ?exemplos=1 no endereço carrega as viagens de exemplo (demonstração).
+const MODO_LIMPO = !new URLSearchParams(location.search).has("exemplos");
 (function gerarSeed(){
   if(MODO_LIMPO) return;
   const hoje = new Date();
@@ -3112,8 +3112,8 @@ roteiroBackdropEr.addEventListener("click", (e)=>{ if(e.target === roteiroBackdr
 
 // ---------- INIT ----------
 document.getElementById("rodapeExemplos").innerHTML = MODO_LIMPO
-  ? `Sem dados de exemplo · <a href="./">Ver com exemplos</a>`
-  : `Dados de exemplo (ilustrativo) · <a href="./?limpo=1">Começar vazio</a>`;
+  ? `Sem dados de exemplo · <a href="./?exemplos=1">Ver com exemplos</a>`
+  : `Dados de exemplo (ilustrativo) · <a href="./">Começar vazio</a>`;
 atualizarOpcoesFiltroMotoristaEr();
 atualizarDatalistsEr();
 renderTabelaEr();

@@ -39,7 +39,7 @@ Funções e estados importantes: `LOCAIS_SEED`, `SETORES_ER`, `TIPO_PARADA_LABEL
 
 - **Roteiro do Dia no Google Maps (aprovado pelo autor e levado ao `main` em 15/12/2026).** Na visão de quem solicita, o botão "Roteiro do Dia ↗" não abre mais um mapa dentro do app: abre o **Google Maps** em outra aba, saindo da base (Osasco) e passando pelas paradas na ordem do roteiro. Se só um motorista tem viagens hoje, abre direto; se há mais de um, uma janelinha mostra data e um botão por motorista. Até 10 paradas por link (mais que isso vira "Paradas 1 a 10", "11 a 15"). Saíram o mapa interno (Leaflet), a linha do tempo de horários e o "Mover p/ amanhã" (decisão do autor). Ao salvar uma viagem sem coordenadas, o endereço é geocodificado em segundo plano para a ordem ficar certa. Funções: `paradasDoRoteiro`, `linksGoogleMapsRoteiro`, `roteirosDoDia`.
 
-- **Começar vazio (15/12/2026):** abrir com `?limpo=1` (ex.: `.../entregas-e-retiradas/?limpo=1`) carrega sem as viagens de exemplo, para testar do zero; link no rodapé do menu lateral. Os dados continuam só na memória da página: recarregar apaga o que foi criado.
+- **Abre vazio por padrão (decisão do autor, 15/12/2026):** o site abre sem viagens, para testar do zero; com `?exemplos=1` no endereço carrega as viagens de exemplo (demonstração). Link no rodapé do menu lateral para alternar. Os dados continuam só na memória da página: recarregar apaga o que foi criado.
 
 ## Em discussão (NÃO implementar antes de fechar com o autor)
 
