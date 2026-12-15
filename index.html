@@ -472,6 +472,8 @@
   .ped-botoes{display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;}
   .mc-pedido-cancel{border:1px solid var(--danger); background:rgba(239,68,68,.07); border-radius:10px; padding:12px; font-size:14px; line-height:1.5; display:flex; flex-direction:column; gap:8px; overflow-wrap:anywhere;}
   .mc-pedido-cancel.espera{border-color:var(--warn); background:rgba(245,158,11,.08);}
+  .mc-lembrete{border:1px solid var(--warn); background:rgba(245,158,11,.1); border-radius:10px; padding:12px; font-size:14px; line-height:1.5; display:flex; flex-direction:column; gap:8px;}
+  .mc-lembrete.forte{border-color:var(--danger); background:rgba(239,68,68,.08);}
   .mc-link-cancelar{color:var(--danger); align-self:flex-start; padding:0; font-size:13px;}
   .label-com-info{display:flex; align-items:center; gap:6px;}
   .info-btn{width:18px; height:18px; border-radius:50%; border:1px solid var(--border); background:var(--panel-2); color:var(--accent); font-size:11px; font-weight:800; font-family:Georgia, serif; font-style:italic; line-height:1; cursor:pointer; padding:0; display:inline-flex; align-items:center; justify-content:center;}
@@ -1206,8 +1208,28 @@ function eDiaDeRodizio(dataStr){
   const [a, m, d] = dataStr.split("-").map(Number);
   return new Date(a, m - 1, d).getDay() === RODIZIO_DIA_SEMANA;
 }
-// Minutos parado em cada endereço (a melhoria do tempo por endereço troca o valor fixo pela média do local)
-function tempoServicoParada(p){ return ROTEIRO_SERVICO_MIN; }
+// Tempo parado em cada endereço: guardado a cada parada finalizada e usado como média na estimativa.
+// No protótipo fica no navegador (localStorage); na versão real vai para o banco de dados.
+const TEMPOS_LOCAL_KEY = "suprimentos-demo-entregas-tempos-local";
+const TEMPO_LOCAL_MAX_MIN = 180; // 3 horas ou mais: provavelmente esqueceu de finalizar; fica fora da média
+function chaveTempoLocal(p){
+  if(!p || !p.numero) return "";
+  const cep = String(p.cep || "").replace(/\D/g, "");
+  return cep.length === 8 ? `${cep}|${normalizarNome(p.numero)}` : chaveEnderecoEr(p);
+}
+function lerTemposLocal(){ try{ return JSON.parse(localStorage.getItem(TEMPOS_LOCAL_KEY) || "{}") || {}; }catch(e){ return {}; } }
+function registrarTempoNoLocal(p, minutos){
+  const chave = chaveTempoLocal(p);
+  if(!chave || !(minutos >= 0) || minutos >= TEMPO_LOCAL_MAX_MIN) return;
+  const todos = lerTemposLocal();
+  todos[chave] = (todos[chave] || []).concat([Math.round(minutos * 10) / 10]).slice(-50);
+  try{ localStorage.setItem(TEMPOS_LOCAL_KEY, JSON.stringify(todos)); }catch(e){}
+}
+// Média do endereço a partir da 1ª visita; sem histórico, 20 min
+function tempoServicoParada(p){
+  const lista = (lerTemposLocal()[chaveTempoLocal(p)] || []).filter(m => m < TEMPO_LOCAL_MAX_MIN);
+  return lista.length ? lista.reduce((a, b) => a + b, 0) / lista.length : ROTEIRO_SERVICO_MIN;
+}
 function minParaHora(min){ const h = Math.floor(min / 60), m = Math.round(min % 60); return `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}`; }
 // Motorista disse "não consigo" e a viagem ainda não foi ajustada (troca de motorista, data ou outro ajuste).
 function recusaAtiva(v){
@@ -1246,7 +1268,10 @@ function htmlComprovanteParada(p){
   if(!p.chegadaEm) return "";
   const c = p.comprovante || {};
   const quem = c.recebidoPor ? ` a ${esc(c.recebidoPor)}` : "";
-  const titulo = c.acao ? `✓ ${ACAO_PARADA_LABEL[c.acao] || "Feito"}${quem} às ${fmtHora(p.chegadaEm)}` : `✓ Motorista chegou às ${fmtHora(p.chegadaEm)}`;
+  const fim = p.finalizadaEm;
+  const tempo = fim ? ` · ${Math.max(0, Math.round((new Date(fim) - new Date(p.chegadaEm)) / 60000))} min no local` : "";
+  const titulo = !fim ? `⏳ Motorista no local desde ${fmtHora(p.chegadaEm)}`
+    : c.acao ? `✓ ${ACAO_PARADA_LABEL[c.acao] || "Feito"}${quem} às ${fmtHora(fim)} (chegou ${fmtHora(p.chegadaEm)}${tempo})` : `✓ Parada feita às ${fmtHora(fim)} (chegou ${fmtHora(p.chegadaEm)}${tempo})`;
   const temFoto = c.foto && typeof c.foto.dataUrl === "string" && c.foto.dataUrl.startsWith("data:image/");
   const foto = temFoto ? `<a class="comp-foto" href="${esc(c.foto.dataUrl)}" download="${esc(c.foto.name || "comprovante.jpg")}" title="Baixar foto"><img src="${esc(c.foto.dataUrl)}" alt="Foto do comprovante"></a>` : "";
   return `<div class="comprovante"><div class="comp-tit">${titulo}</div>${c.obs ? `<div class="comp-obs">${esc(c.obs)}</div>` : ""}${foto}</div>`;
@@ -1457,6 +1482,7 @@ const MODO_LIMPO = !new URLSearchParams(location.search).has("exemplos");
     paradas.forEach((p, k)=>{
       if(def.status === "concluida") p.chegadaEm = new Date(tConcluida.getTime() - (paradas.length - 1 - k)*40*60000);
       else if(def.status === "em_rota" && k < (def.chegadas || 0)) p.chegadaEm = new Date(tEmRota.getTime() + (k+1)*45*60000);
+      if(p.chegadaEm) p.finalizadaEm = new Date(p.chegadaEm.getTime() + 15*60000);
     });
     const viagem = {
       id: novoId(), data, solicitante, setor: def.setor, projetoNumero: def.projeto || "",
@@ -1958,7 +1984,7 @@ document.getElementById("duplicarSimEr").addEventListener("click", ()=>{
     horario: original.horario || "", prioridade: original.prioridade || "normal", telefoneSolicitante: original.telefoneSolicitante || "", pesoKg: original.pesoKg || "", volumeM3: original.volumeM3 || "", duasPessoas: !!original.duasPessoas,
     origem: original.origem, destino: original.destino, atividade: original.atividade || "",
     // a cópia começa do zero para o motorista: sem aceite e sem chegadas marcadas
-    paradas: JSON.parse(JSON.stringify(paradasDaViagem(original))).map(p=>{ delete p.chegadaEm; delete p.comprovante; return p; }),
+    paradas: JSON.parse(JSON.stringify(paradasDaViagem(original))).map(p=>{ delete p.chegadaEm; delete p.finalizadaEm; delete p.comprovante; delete p.lembretesVistos; return p; }),
     observacao: original.observacao,
     status: "pendente", historico: [{status:"pendente", data:new Date(), usuario: usuarioAtualNome() || original.solicitante}],
   };
@@ -2077,7 +2103,9 @@ async function gerarRelatorioPdf(v){
     if(p.instrucoes) texto(`O que fazer: ${p.instrucoes}`, {size: 9.5, cor: cor.muted});
     if(p.chegadaEm){
       const acao = c.acao ? (ACAO_PARADA_LABEL[c.acao] || "Feito") : "Chegada do motorista";
-      texto(`${acao} às ${fmtHora(p.chegadaEm)} de ${fmtData(p.chegadaEm)}${c.recebidoPor ? ` · recebido por ${c.recebidoPor}` : ""}`, {size: 9.5, bold: true, cor: cor.verde});
+      const fimP = p.finalizadaEm || p.chegadaEm;
+      const minLocal = p.finalizadaEm ? Math.max(0, Math.round((new Date(p.finalizadaEm) - new Date(p.chegadaEm)) / 60000)) : null;
+      texto(`${acao} às ${fmtHora(fimP)} de ${fmtData(fimP)}${c.recebidoPor ? ` · recebido por ${c.recebidoPor}` : ""}${minLocal != null ? ` · chegou ${fmtHora(p.chegadaEm)} (${minLocal} min no local)` : ""}`, {size: 9.5, bold: true, cor: cor.verde});
     }
     if(c.obs) texto(`Observação: ${c.obs}`, {size: 9.5});
     const foto = c.foto && typeof c.foto.dataUrl === "string" && /^data:image\/(jpeg|jpg|png);/.test(c.foto.dataUrl) ? c.foto.dataUrl : null;
@@ -2514,7 +2542,7 @@ function atualizarAvisosNv(){
             (ruimRodizio ? `<br>⚠ <b>Pela estimativa, ${comEsta.passaRodizio.map(esc).join(", ")} ficaria no rodízio depois das 17:00.</b> Considere outra data.` : "")
           : "") +
         (ruimHorario ? `<br>⚠ <b>Horário combinado em risco:</b> ${comEsta.atrasaHorario.map(a=> `${esc(a.id)} (até ${a.limite}, chegada prevista ${a.chegada})`).join(", ")}. Considere outra data, outro motorista ou prioridade maior.` : "") +
-        `<div class="form-hint">Estimativa em linha reta, saindo da base às 08:00, com 1h de almoço a partir das 12:00${comEsta && comEsta.rodizio ? " e o rodízio de quarta (contorno aproximado do centro expandido)" : ""} — só para ter noção do dia.</div>`;
+        `<div class="form-hint">Estimativa: pode ser menor ou maior. Considera a saída às 08:00, 1h de almoço a partir das 12:00${comEsta && comEsta.rodizio ? ", o rodízio de quarta" : ""} e o tempo que o motorista costuma ficar em cada endereço.</div>`;
   }
   // B. Mesmo endereço no mesmo dia para o mesmo motorista: só informa, quem decide é o motorista
   wiz.paradas.forEach((p, i)=>{
@@ -2755,8 +2783,11 @@ function motoristaCanonico(nome){
   if(!alvo) return "";
   return MOTORISTAS_SEED.find(m => normalizarNome(m) === alvo) || "";
 }
-function proximaParadaIdx(v){ return paradasDaViagem(v).findIndex(p => !p.chegadaEm); }
-function paradasVisitadas(v){ return paradasDaViagem(v).filter(p => p.chegadaEm).length; }
+// Cada parada tem dois momentos: "Cheguei" (chegadaEm) e "Finalizar" com foto (finalizadaEm).
+// Parada feita = finalizada. Entre os dois, o motorista está "no local" (o tempo parado é guardado).
+function proximaParadaIdx(v){ return paradasDaViagem(v).findIndex(p => !p.finalizadaEm); }
+function paradasVisitadas(v){ return paradasDaViagem(v).filter(p => p.finalizadaEm).length; }
+function noLocal(p){ return !!(p && p.chegadaEm && !p.finalizadaEm); }
 function corridaAceita(v){ return !!v.aceitaEm || v.status !== "pendente"; } // em rota/concluída conta como aceita
 function dataConclusao(v){
   for(let i = v.historico.length - 1; i >= 0; i--){
@@ -2810,6 +2841,7 @@ function htmlAnexosMc(p){
   return `<ul class="anexo-lista">${lista.map(a=>`<li><a href="${esc(a.dataUrl)}" download="${esc(a.name)}">📎 ${esc(a.name)}</a><span style="color:var(--muted); font-size:11px;">${Math.max(1, Math.round((a.size||0)/1024))} KB</span></li>`).join("")}</ul>`;
 }
 const ROTULO_CHEGUEI = {retirada:"Cheguei na retirada", intermediaria:"Cheguei na parada", entrega:"Cheguei na entrega"};
+const ROTULO_FINALIZAR = {retirada:"Finalizar retirada", intermediaria:"Finalizar parada", entrega:"Finalizar entrega"};
 
 function htmlCorridaMc(v, grupo, atual){
   const ps = paradasDaViagem(v);
@@ -2829,12 +2861,14 @@ function htmlCorridaMc(v, grupo, atual){
     if(prox >= 0){
       const p = ps[prox], tipo = tipoParada(prox, n);
       destaque = `<div class="mc-proxima">
-        <div class="mc-proxima-rot">${v.status === "em_rota" ? "Vá para" : "Primeira parada"} · ${prox+1} de ${n}</div>
+        <div class="mc-proxima-rot">${noLocal(p) ? `📍 No local desde ${fmtHora(p.chegadaEm)}` : (v.status === "em_rota" ? "Vá para" : "Primeira parada")} · ${prox+1} de ${n}</div>
         <div><span class="parada-tag ${tipo}">${TIPO_PARADA_LABEL[tipo]}</span>${htmlEnderecoGrande(p)}</div>
         ${p.instrucoes ? `<div class="mc-instr">${esc(p.instrucoes)}</div>` : ""}
         ${htmlAnexosMc(p)}
         <div class="mc-nav">${htmlNavegar(v, prox, true)}</div>
-        ${!atual && v.status === "em_rota" ? `<button type="button" class="btn-primary mc-btn ok" data-acao="chegada" data-id="${idAttr}" data-parada="${prox}">✓ ${ROTULO_CHEGUEI[tipo]}</button>` : ""}
+        ${!atual && v.status === "em_rota" ? (noLocal(p)
+          ? `<button type="button" class="btn-primary mc-btn ok" data-acao="finalizar" data-id="${idAttr}" data-parada="${prox}">📷 ${ROTULO_FINALIZAR[tipo]}</button>`
+          : `<button type="button" class="btn-primary mc-btn" data-acao="chegada" data-id="${idAttr}" data-parada="${prox}">📍 ${ROTULO_CHEGUEI[tipo]}</button>`) : ""}
       </div>`;
     } else {
       destaque = `<div class="mc-proxima fim"><div class="mc-proxima-rot">Todas as paradas feitas</div><p class="mc-dica">Confira tudo e toque em "Concluir corrida".</p></div>`;
@@ -2860,12 +2894,12 @@ function htmlCorridaMc(v, grupo, atual){
   }
 
   // Lista completa das paradas (recolhível), com instruções, anexos e o que foi feito em cada uma
-  const ultimaVisitada = ps.reduce((acc, p, i)=> p.chegadaEm ? i : acc, -1);
+  const ultimaVisitada = ps.reduce((acc, p, i)=> p.chegadaEm ? i : acc, -1);  // última com chegada (no local ou finalizada)
   const listaParadas = ps.map((p, i)=>{
     const tipo = tipoParada(i, n);
     const eAtual = grupo === "andamento" && i === prox;
     const podeDesfazer = v.status === "em_rota" && i === ultimaVisitada;
-    return `<div class="parada-card mc-parada ${p.chegadaEm ? "visitada" : ""} ${eAtual ? "atual" : ""}">
+    return `<div class="parada-card mc-parada ${p.finalizadaEm ? "visitada" : ""} ${eAtual ? "atual" : ""}">
       <div class="mc-parada-topo"><span class="parada-tag ${tipo}">${i+1}. ${TIPO_PARADA_LABEL[tipo]}</span></div>
       <div style="font-weight:600; font-size:14px; overflow-wrap:anywhere;">${esc(enderecoCompleto(p))}</div>
       ${htmlComprovanteParada(p, tipo)}
@@ -2878,7 +2912,7 @@ function htmlCorridaMc(v, grupo, atual){
   const resumoParadas = grupo === "nova" ? `Ver paradas, instruções e anexos (${n})` : `Ver todas as paradas (${n})`;
   // Bolinhas de progresso: uma por parada (feita, atual, pendente)
   const passos = grupo === "andamento"
-    ? `<div class="mc-passos" aria-label="Parada ${prox < 0 ? n : prox + 1} de ${n}">${ps.map((p,i)=> `<span class="${p.chegadaEm ? "feito" : (i === prox ? "atual" : "")}">${p.chegadaEm ? "✓" : i + 1}</span>`).join("")}</div>`
+    ? `<div class="mc-passos" aria-label="Parada ${prox < 0 ? n : prox + 1} de ${n}">${ps.map((p,i)=> `<span class="${p.finalizadaEm ? "feito" : (i === prox ? "atual" : "")}">${p.chegadaEm ? "✓" : i + 1}</span>`).join("")}</div>`
     : "";
 
   // Selos de apoio à decisão: tamanho da carga, ajudante pedido e outras corridas no mesmo endereço.
@@ -2903,6 +2937,7 @@ function htmlCorridaMc(v, grupo, atual){
     ${grupo !== "andamento" ? `<div class="mc-rota">${esc(v.origem)}<span class="rota-seta">→</span>${esc(v.destino)}${nIntermed(v) ? `<div class="table-subtext" style="font-size:12px;">+ ${nIntermed(v)} parada(s) no caminho</div>` : ""}</div>` : ""}
     ${destaque}
     ${acoes}
+    ${atual ? htmlLembreteNoLocalMc(v) : ""}
     ${grupo === "andamento" ? htmlCancelamentoMc(v) : ""}
     <div class="mc-meta"><span><span class="rot">Solicitante:</span> <b>${esc(v.solicitante)}</b></span><span class="badge setor">${esc(v.setor)}</span></div>
     <details class="mc-paradas" data-id="${idAttr}" ${abertas ? "open" : ""}><summary>${resumoParadas}</summary>${listaParadas}</details>
@@ -2982,9 +3017,13 @@ function renderAcaoFixaMc(atual, novas){
     const id = esc(atual.id);
     if(atual.status === "pendente"){
       html = `<button type="button" class="btn-primary mc-btn" data-acao="iniciar" data-id="${id}">▶ Iniciar rota</button><span class="mc-acao-ctx">${id} · saia e toque para começar</span>`;
+    } else if(prox >= 0 && noLocal(ps[prox])){
+      const tipo = tipoParada(prox, n);
+      const min = Math.floor((Date.now() - new Date(ps[prox].chegadaEm)) / 60000);
+      html = `<button type="button" class="btn-primary mc-btn ok" data-acao="finalizar" data-id="${id}" data-parada="${prox}">📷 ${ROTULO_FINALIZAR[tipo]}</button><span class="mc-acao-ctx">${id} · no local há ${min} min · a foto é obrigatória</span>`;
     } else if(prox >= 0){
       const tipo = tipoParada(prox, n);
-      html = `<button type="button" class="btn-primary mc-btn ok" data-acao="chegada" data-id="${id}" data-parada="${prox}">✓ ${ROTULO_CHEGUEI[tipo]}</button><span class="mc-acao-ctx">${id} · parada ${prox + 1} de ${n}</span>`;
+      html = `<button type="button" class="btn-primary mc-btn" data-acao="chegada" data-id="${id}" data-parada="${prox}">📍 ${ROTULO_CHEGUEI[tipo]}</button><span class="mc-acao-ctx">${id} · parada ${prox + 1} de ${n}</span>`;
     } else {
       html = `<button type="button" class="btn-primary mc-btn ok" data-acao="concluir" data-id="${id}">✔ Concluir corrida</button><span class="mc-acao-ctx">${id} · todas as paradas feitas</span>`;
     }
@@ -3002,6 +3041,28 @@ function focarCartaoMc(id){
   if(card && typeof card.scrollIntoView === "function") card.scrollIntoView({block:"start", behavior:"smooth"});
 }
 function atualizarTelasEr(){ renderTabelaEr(); renderKanbanEr(); renderMinhasCorridas(); }
+// Lembretes enquanto o motorista está no local sem finalizar: 30 min, 50 min, 1h20, 1h40 e 2h.
+const LEMBRETES_NO_LOCAL_MIN = [30, 50, 80, 100, 120];
+function htmlLembreteNoLocalMc(v){
+  const ps = paradasDaViagem(v), idx = proximaParadaIdx(v), p = ps[idx];
+  if(!noLocal(p)) return "";
+  const min = Math.floor((Date.now() - new Date(p.chegadaEm)) / 60000);
+  const nivel = LEMBRETES_NO_LOCAL_MIN.filter(m => min >= m).length; // quantos lembretes já venceram
+  if(!nivel) return "";
+  const tempo = min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}` : `${min} min`;
+  if(nivel >= LEMBRETES_NO_LOCAL_MIN.length){
+    return `<div class="mc-lembrete forte" role="alert">⏰ <b>Você está há ${tempo} neste local.</b> É preciso <b>finalizar</b> a parada (com a foto) para seguir. Se ainda está esperando, avise quem pediu.</div>`;
+  }
+  if((p.lembretesVistos || 0) >= nivel) return "";
+  return `<div class="mc-lembrete" role="status">⏰ <b>Você está há ${tempo} neste local.</b> Ainda está aguardando?
+    <div class="mc-botoes"><button type="button" class="er-btn mc-btn" data-acao="lembrete-ok" data-id="${esc(v.id)}" data-parada="${idx}" data-nivel="${nivel}">Sim, aguardando</button>
+    <button type="button" class="btn-primary mc-btn ok" data-acao="finalizar" data-id="${esc(v.id)}" data-parada="${idx}">📷 Finalizar agora</button></div></div>`;
+}
+// Atualiza a tela do motorista a cada 30 s para os lembretes e o "no local há X min" (sem atrapalhar janela aberta)
+setInterval(()=>{
+  if(vistaAtualEr === "motorista" && motoristaLogado && !mcSheetEl.classList.contains("open") &&
+     VIAGENS.some(v => v.motorista === motoristaLogado && v.status === "em_rota" && paradasDaViagem(v).some(noLocal))) renderMinhasCorridas();
+}, 30000);
 function htmlCancelamentoMc(v){
   const idAttr = esc(v.id), ped = v.pedidoCancelamento;
   if(ped && ped.por === "solicitante") return `<div class="mc-pedido-cancel">⚠ <b>${esc(ped.nome)} pediu para cancelar esta corrida.</b><div>Motivo: ${esc(ped.motivo)}</div>
@@ -3080,16 +3141,30 @@ function iniciarRotaCorrida(id){
   if(!v || v.status !== "pendente" || !v.aceitaEm) return;
   mudarStatusEr(id, "em_rota", motoristaLogado);
 }
-// comprovante: {acao:"coletado"|"feito"|"entregue", recebidoPor?, obs?, foto?:{name,size,dataUrl}}
-function marcarChegadaParada(id, idx, comprovante){
+// 1º momento: "Cheguei" — só marca a hora da chegada (começa a contar o tempo parado)
+function marcarChegadaParada(id, idx){
   const v = corridaDoMotorista(id);
   if(!v || v.status !== "em_rota") return;
   if(!v.paradas || !v.paradas.length) v.paradas = paradasDaViagem(v);
-  if(idx !== proximaParadaIdx(v)) return; // as paradas são marcadas em ordem
+  if(idx !== proximaParadaIdx(v) || v.paradas[idx].chegadaEm) return; // em ordem, uma vez
+  const n = v.paradas.length;
+  v.paradas[idx].chegadaEm = new Date();
+  v.historico.push({status:v.status, data:new Date(), usuario: motoristaLogado, evento:`Chegou na parada ${idx+1} de ${n} (${TIPO_PARADA_LABEL[tipoParada(idx, n)]})`});
+  atualizarTelasEr();
+}
+// 2º momento: "Finalizar" com foto obrigatória. O tempo no local vai para o histórico do endereço.
+// comprovante: {acao:"coletado"|"feito"|"entregue", recebidoPor?, obs?, foto:{name,size,dataUrl}}
+function finalizarParada(id, idx, comprovante){
+  const v = corridaDoMotorista(id);
+  if(!v || v.status !== "em_rota" || !comprovante || !comprovante.foto) return;
+  if(idx !== proximaParadaIdx(v)) return;
   const n = v.paradas.length;
   const p = v.paradas[idx];
-  p.chegadaEm = new Date();
-  if(comprovante) p.comprovante = comprovante;
+  if(!p.chegadaEm) p.chegadaEm = new Date();
+  p.finalizadaEm = new Date();
+  p.comprovante = comprovante;
+  delete p.lembretesVistos;
+  registrarTempoNoLocal(p, (p.finalizadaEm - new Date(p.chegadaEm)) / 60000);
   const onde = `parada ${idx+1} de ${n}`;
   let evento = `Chegada na ${onde} (${TIPO_PARADA_LABEL[tipoParada(idx, n)]})`;
   if(comprovante && comprovante.acao === "coletado") evento = `Material coletado (${onde})`;
@@ -3102,8 +3177,9 @@ function desfazerChegadaParada(id, idx){
   const v = corridaDoMotorista(id);
   if(!v || v.status !== "em_rota" || !v.paradas || !v.paradas[idx] || !v.paradas[idx].chegadaEm) return;
   if(v.paradas.slice(idx + 1).some(p => p.chegadaEm)) return; // só a última marcada
-  delete v.paradas[idx].chegadaEm;
-  delete v.paradas[idx].comprovante;
+  // Desfaz o último passo: se já finalizou, volta para "no local"; se só chegou, tira a chegada
+  if(v.paradas[idx].finalizadaEm){ delete v.paradas[idx].finalizadaEm; delete v.paradas[idx].comprovante; }
+  else { delete v.paradas[idx].chegadaEm; delete v.paradas[idx].lembretesVistos; }
   const n = v.paradas.length;
   v.historico.push({status:v.status, data:new Date(), usuario: motoristaLogado,
     evento:`Desfeito: parada ${idx+1} de ${n} (${TIPO_PARADA_LABEL[tipoParada(idx, n)]})`});
@@ -3150,6 +3226,7 @@ function abrirConfirmacaoChegadaMc(id, idx){
   if(!v || v.status !== "em_rota" || idx !== proximaParadaIdx(v)) return;
   const ps = paradasDaViagem(v), n = ps.length, tipo = tipoParada(idx, n), p = ps[idx];
   const entrega = tipo === "entrega";
+  if(!p.chegadaEm){ marcarChegadaParada(id, idx); return; } // "Cheguei" primeiro
   const titulo = {retirada:"Na retirada", intermediaria:"Na parada", entrega:"Na entrega"}[tipo];
   const botao = {retirada:"✓ Material coletado", intermediaria:"✓ Parada feita", entrega:"✓ Entregue"}[tipo];
   const corpo = `<div class="mc-sheet-end"><span class="parada-tag ${tipo}">${idx + 1} de ${n} · ${TIPO_PARADA_LABEL[tipo]}</span>${htmlEnderecoGrande(p)}</div>
@@ -3158,7 +3235,7 @@ function abrirConfirmacaoChegadaMc(id, idx){
       <input type="text" id="mcRecebidoPor" maxlength="80" autocomplete="off" placeholder="Ex.: Carlos da portaria">
     </div>` : ""}
     <div class="form-field">
-      <label>Foto ${entrega ? "do comprovante" : ""} (opcional)</label>
+      <label>Foto ${entrega ? "do comprovante" : ""} *</label>
       <button type="button" class="er-btn mc-btn" data-sheet="foto">📷 Tirar foto</button>
       <input type="file" id="mcFotoInput" accept="image/*" capture="environment" hidden>
       <div id="mcFotoPreview"></div>
@@ -3243,6 +3320,11 @@ mcSheetEl.addEventListener("click", (e)=>{
   if(b.dataset.sheet === "confirmar" && ctx.tipo === "chegada"){
     const nomeEl = document.getElementById("mcRecebidoPor");
     const recebidoPor = nomeEl ? nomeEl.value.trim() : "";
+    if(!ctx.foto){
+      const erro = document.getElementById("mcSheetErro");
+      erro.textContent = "A foto é obrigatória para finalizar."; erro.classList.add("show");
+      return;
+    }
     if(ctx.entrega && !recebidoPor){
       nomeEl.classList.add("invalido"); nomeEl.focus();
       const erro = document.getElementById("mcSheetErro");
@@ -3255,7 +3337,7 @@ mcSheetEl.addEventListener("click", (e)=>{
     if(obs) comprovante.obs = obs;
     if(ctx.foto) comprovante.foto = ctx.foto;
     fecharSheetMc();
-    marcarChegadaParada(ctx.id, ctx.idx, comprovante);
+    finalizarParada(ctx.id, ctx.idx, comprovante);
     focarCartaoMc(ctx.id);
   }
 });
@@ -3295,7 +3377,9 @@ mcSheetEl.addEventListener("input", (e)=>{ if(e.target.id === "mcRecebidoPor") e
       case "manter-corrida": { const v = corridaDoMotorista(id); if(v && v.pedidoCancelamento && v.pedidoCancelamento.por === "solicitante"){ recusarCancelamentoEr(v, motoristaLogado); atualizarTelasEr(); } return; }
       case "ver-novas": verNovasMc(); return;
       case "iniciar": iniciarRotaCorrida(id); break;
-      case "chegada": abrirConfirmacaoChegadaMc(id, idx); return;
+      case "chegada": marcarChegadaParada(id, idx); break;
+      case "finalizar": abrirConfirmacaoChegadaMc(id, idx); return;
+      case "lembrete-ok": { const v = corridaDoMotorista(id); const pp = v && paradasDaViagem(v)[idx]; if(pp){ pp.lembretesVistos = parseInt(btn.dataset.nivel, 10); renderMinhasCorridas(); } return; }
       case "escolher-app": abrirEscolhaAppMc(id, idx); return;
       case "desfazer": desfazerChegadaParada(id, idx); break;
       case "concluir": concluirCorrida(id); break;
