@@ -16,7 +16,7 @@ Pedidos de entrega e retirada costumam chegar ao motorista por mensagem, ligaç�
 - **Agenda do motorista ao pedir:** ao escolher o motorista e a data, a tela mostra quantas corridas ele já tem, os km e o término previsto, com alerta se passar do expediente. Se ele já vai ao mesmo endereço nesse dia, aparece um aviso (quem decide se leva junto é o motorista). Campo opcional de **tamanho da carga**.
 - **Paradas no caminho:** o botão "Adicionar parada no caminho" inclui locais entre a origem e a entrega, para o motorista passar por vários pontos na mesma corrida.
 - **Instruções e anexos em cada parada** (o que fazer, ligar antes, pedido de compra, fotos), que o motorista vê ao abrir a corrida. Anexos múltiplos, até 5 MB por arquivo.
-- **Roteiro do Dia** (aba própria): escolhendo data e motorista, monta a sequência de retiradas e entregas com horário estimado a partir das 08:00, desenha a rota no mapa e avisa quando uma parada passa do expediente, com opção de mover a viagem para o dia seguinte.
+- **Roteiro do Dia no Google Maps:** o botão "Roteiro do Dia ↗" abre o Google Maps com a saída da base do motorista e todas as paradas do dia na ordem do roteiro (retiradas antes das entregas). Se mais de um motorista tem viagens no dia, uma janelinha deixa escolher qual.
 - **Painel de quem pede:** resumo no topo com quadros clicáveis (Aguardando motorista, Aceitas, Em rota, Concluídas), lista agrupada por data (Hoje, Próximos dias, Dias anteriores) e botão **Minhas viagens**.
 - **Andamento claro:** um status só, com barra de progresso: Aguardando motorista → Aceita → Em rota (parada X de Y) → Concluída, além do histórico de quem mudou e quando.
 - **Aviso de motorista não cadastrado:** se o responsável digitado não é um motorista cadastrado, a viagem aparece em vermelho, porque ninguém vai recebê-la.
@@ -41,9 +41,9 @@ Pedidos de entrega e retirada costumam chegar ao motorista por mensagem, ligaç�
 
 ## Decisões técnicas
 
-- **Arquivo único em HTML, CSS e JavaScript puros**, sem build. Abre com duplo clique e publica em qualquer hospedagem estática. A única biblioteca externa é o **Leaflet**, para o mapa.
+- **Arquivo único em HTML, CSS e JavaScript puros**, sem build. Abre com duplo clique e publica em qualquer hospedagem estática. Não há biblioteca externa carregada na abertura; o gerador de PDF (jsPDF) só é baixado quando alguém pede um relatório.
 - **CEP pelo ViaCEP**, com a AwesomeAPI como alternativa quando o primeiro falha; o **Nominatim** (OpenStreetMap) completa as coordenadas quando o CEP não as traz.
-- **Rota pelo OSRM**, serviço público de roteirização pelas ruas. Se ele estiver fora do ar, a página cai sozinha para uma estimativa em linha reta, e a demonstração continua funcionando.
+- **Roteiro no Google Maps por link**, sem chave de API nem custo: o próprio Google mostra trajeto, trânsito e tempo. A ordem das paradas é calculada no app (vizinho mais próximo, retirada antes da entrega). A distância do relatório usa o OSRM (serviço público), com estimativa em linha reta se ele estiver fora do ar.
 - **Dados de exemplo determinísticos** (sem sorteio), para a demonstração ser idêntica a cada carregamento.
 - **Mesmo visual da [Requisição de Compras](https://github.com/erickea888/requisicao-de-compras)** (cores, cartões, gaveta de detalhe), para os módulos parecerem um só sistema.
 
