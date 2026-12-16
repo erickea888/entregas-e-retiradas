@@ -67,6 +67,8 @@ Funções e estados importantes: `LOCAIS_SEED`, `SETORES_ER`, `TIPO_PARADA_LABEL
    - *Ainda a confirmar no final:* (a) vale também para corrida **em rota**? (b) o pedido de cancelamento pede **motivo escrito** e gera **notificação** no site para o outro lado?
 8. **[ADIADO — fica para mais à frente, decisão do autor em 15/12/2026; não entra no pacote atual] Cadastro de usuários pelo gestor.** Uma tela onde o **gestor geral cadastra quem vai usar a plataforma** (nome, telefone…) e **marca quem é motorista**. Substitui a lista fixa de motoristas (`MOTORISTAS_SEED`) e alimenta o campo "Responsável pela viagem" e os telefones da melhoria 7. *Ainda a confirmar no final:* (a) quais campos (nome, telefone, e-mail, setor, perfil: solicitante / motorista / gestor)? (b) motorista também pode pedir viagens (ser solicitante)? (c) cadastrar junto o **veículo** do motorista (placa → dia do rodízio, capacidade em kg e m³ da melhoria 4)?
 
+- **Ajustes do autor na Nova Viagem (16/12/2026):** saiu o campo "Telefone para contato" (o cancelamento mostra "fale com o gestor" quando não há telefone de quem pediu); prioridade virou **quatro cartões** lado a lado (cor, nome e resumo) com um **cartão explicativo** no ⓘ; **peso (kg), volume (m³) e "precisa de 2 pessoas"** saíram dos dados da viagem e passaram para **cada endereço de retirada e parada no caminho** (abaixo de "O que fazer neste local"; a entrega não tem), aceitando vírgula ou ponto; a viagem mostra a **soma** e cada parada mostra a sua carga no detalhe, na tela do motorista e no PDF.
+
 ## Em discussão (NÃO implementar antes de fechar com o autor)
 
 O autor avisou em 25/11/2026 que parte do fluxo pode ter sido entendida errado e vai trazer ajustes. Antes de mexer, confirmar o entendimento com ele.
